@@ -6,13 +6,19 @@ A free, open-source **Punto Switcher alternative for Windows 10/11**. Rasklad au
 
 **[Download the latest Windows installer or portable ZIP](https://github.com/DK-custom/Rasklad-Windows/releases/latest)**
 
-The development branch is **1.0.33.5**; the latest packaged release is **1.0.33**. Features below include unreleased improvements; see [CHANGELOG.md](CHANGELOG.md).
+The latest Windows release is **1.9.9**. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 The Windows application is developed separately from [Rasklad for macOS](https://github.com/DK-custom/Rasklad-MacOS). Releases and platform-specific shortcuts are independent.
 
 ## Features
 
 - **Automatic RU ↔ EN layout correction:** `ghbdtn` → `привет` after a word boundary. Short and ambiguous words use additional language rules.
+- **Phrase chains and common expressions:** resolve up to four ambiguous words together, including `nfr rfr yfib` → `так как наши`. Lowercase short words can switch within an English phrase (`apple b google` → `apple и google`); capital names such as `plan B` are preserved.
+- **Conservative typo correction:** preserve unfamiliar terms and inflected forms (`кейсы`, `пайплайны`, `tokens`), rather than changing them to similar dictionary words or singular forms. Candidate acceptance uses keyboard-neighbor and edit checks; spelling results still depend on the Windows dictionaries.
+- **Expanded short English words and model designations:** `фшк` → `air`, `ь6` → `m6`, `ф4` → `a4`. Keep letters and digits together; preserve Latin `x5`/`i7` and Russian `в5`. Other short models use English phrase context.
+- **Trailing punctuation:** `cegth,` → `супер,`, `руддщ,` → `hello,`; dictionary-confirmed final Russian letters still work (`uhb,` → `гриб`, `j,` → `об`).
+- **Phrase-aware short words:** preserve Russian abbreviations `шт` and `рук` without English context. The next word can resolve a deferred pair: `шт ерут` → `in then`, `руку цу пщ` → `here we go`. Russian phrases defer ambiguous short candidates; lowercase Russian targets inside English phrases can switch immediately. Manual correction still works.
+- **Tabular abbreviations and units:** protect `руб`, `упак`, `компл`, `табл`, `кг` and other listed abbreviations from automatic layout, typo and case changes. Preserve them after numbers; English phrase context permits only a dictionary-confirmed layout conversion. Punctuation, manual correction and explicit personal replacement rules are preserved.
 - **Typo and case correction**, including mixed-layout words such as `cvj;ешь` → `сможешь`.
 - **Whole-word spelling correction:** hyphens and apostrophes stay inside words (`well-knwon` → `well-known`, `don'tt` → `don't`); surrounding punctuation is preserved. Russian corrections include `лючек` → `лючок`. Valid dictionary forms are left unchanged.
 - **Copilot or Pause/Break:** convert selected text, manually convert a word, or undo the last correction. Repeated presses switch the same word or selection back and forth, including immediately after a space. The clipboard is not used.
@@ -24,9 +30,12 @@ The Windows application is developed separately from [Rasklad for macOS](https:/
 - **English and Russian interface**, selected from the Windows display language at startup. Other display languages use English. The menu language is independent of the active keyboard layout.
 - **Caret-anchored hints**, light/dark themes, rounded tray menu sections and a 10 pt menu font.
 - **Start with Windows** toggle in the tray menu, compatible with the installer's per-user startup shortcut.
+- **Updates from the tray menu:** optional daily GitHub checks; install on request after verifying the version, file integrity and the same signing certificate. Personal data stays in place; Windows trust stores are not changed.
 - **Offline IT dictionary:** FOLDOC (~15,000 English terms) and Russian IT terms.
 
 Typed text is not sent anywhere or written to the diagnostic log. Rasklad does not add spelling underlines to arbitrary applications; existing underlines belong to the editor itself.
+
+With automatic update checks enabled, Rasklad contacts GitHub once a day. An upward arrow on the tray icon and a version tooltip indicate an available update. Turn checking off under **Updates → Check automatically**. Downloading a release happens only when you choose **Update to…**.
 
 ## Requirements
 
@@ -36,7 +45,7 @@ Typed text is not sent anywhere or written to the diagnostic log. Rasklad does n
 
 ## Install
 
-1. Download `Rasklad-1.0.33-windows-x64-Setup.exe` from [Releases](https://github.com/DK-custom/Rasklad-Windows/releases/latest).
+1. Download the Windows x64 installer from [Releases](https://github.com/DK-custom/Rasklad-Windows/releases/latest).
 2. Choose startup and desktop shortcuts if needed. Installation is per-user, without administrator rights, under `%LOCALAPPDATA%\Programs\Rasklad`.
 3. Start Rasklad and right-click its tray icon. Enable **Use the Copilot key** or **Fn — switch RU / EN** under **Keys** if supported by your keyboard.
 
@@ -46,7 +55,9 @@ Close Punto Switcher or other keyboard conversion utilities before using Rasklad
 
 ### Updates and uninstalling
 
-Exit Rasklad before updating. The installer keeps settings and personal dictionary files during upgrades and uninstalling. An older copy in a custom folder is not migrated automatically.
+Use **Updates → Check for updates…**, then **Update to…**. The signed portable release replaces only the EXE, saves the previous EXE as `Rasklad.exe.update-backup` and restarts the application. Unsigned CI packages and releases signed by another certificate are rejected. Unsigned running builds cannot use this update path.
+
+For a manual installer update, exit Rasklad first. The installer keeps settings and personal dictionary files during upgrades and uninstalling. An older copy in a custom folder is not migrated automatically.
 
 Files beside `Rasklad.exe`:
 
@@ -54,7 +65,18 @@ Files beside `Rasklad.exe`:
 - `Rasklad-words.txt` — personal words;
 - `Rasklad-exclusions.txt` — excluded applications;
 - `Rasklad-replacements.txt` — optional custom replacement rules;
+- `Rasklad-learning.txt` — local observations and learned replacement rules;
 - `Rasklad-diagnostics.log` — diagnostic event metadata, without typed text.
+
+### Learning manual corrections
+
+The first complete manual word replacement records an observation; a second identical replacement in a separate occurrence creates a rule. Copilot/Break, whole-word selections and verified complete deletion/retyping are supported. Partial edits and repeated toggles do not train rules. An unselected unfinished word waits for a confirming space; continuing the word cancels the observation. Undo, including immediate Ctrl+Z, revokes it.
+
+Source words with 1–3 letters, including `a`, `an` and `the`, use exact source case, up to two preceding words and the following word when visible. After two manual `an book` → `a book` corrections, the rule can apply at the start of a phrase once `book` is complete. It leaves `an apple` alone. Rules do not cross punctuation or line breaks. The only allowed single uppercase source is `A` → `An` with a following word. Editors with uncertain boundaries skip learning. Code and password protection remains in effect.
+
+Only word pairs, counts and short contexts are stored locally in `Rasklad-learning.txt`, without full field text. Explicit replacement rules and accepted spellings retain priority. Exit Rasklad and remove this file to reset learning.
+
+Open **Words → Learned rules…** in the tray menu to see confirmed replacements and their context. The **Observations 1/2** tab lists first corrections that have not yet become rules. Remove an entry from either tab with **Remove selected**. Undoing an automatic learned replacement with the correction key returns the exact applied rule to Observations at 1/2 if the field still matches the edit.
 
 ### Signing
 

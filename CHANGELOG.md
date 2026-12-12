@@ -1,4 +1,36 @@
-# Unreleased — local build 1.0.33.5
+# Rasklad 1.9.9 — Windows x64
+
+- Undoing a verified learned replacement with the correction key weakens only the exact rule that was applied. It returns to Observations at 1/2 and needs a new manual correction to reactivate. Redo does not change the count.
+
+- Restyle the learning window for light and dark themes and show first observations in a separate tab with counts. Remove individual observations or confirmed rules from their own tab.
+
+- Add a learned rules list under Words in the tray menu. Show confirmed replacements with language and phrase context, and let users remove individual rules immediately.
+
+- Learn short-word and article corrections with the following word when present. A rule can start a phrase, such as `an book` → `a book`, and fires after the next word is complete. Retain source case, saved left-only rules, protected fields and undo of the entire edit.
+
+- Learn complete manual word corrections: the first independent occurrence is an observation; the second identical pair becomes a rule. Support Copilot/Break, whole-word selections and verified complete deletion/retyping. Ignore partial edits and repeated toggles; undo revokes the observation. Unselected unfinished words wait for a confirming space.
+- Scope source words with 1–3 letters to the same preceding one or two words and exact source case. Never learn an isolated short-word rule or a single capital letter. Preserve explicit replacement rules, accepted spellings, correction toggles and code/password guards; skip uncertain editor boundaries.
+- Persist only bounded word pairs/counts/context locally in Rasklad-learning.txt, using atomic replacement. Add pure boundary/persistence/undo tests and --manual-learning-test for real input, phrase conflicts, partial edits and protected fields.
+
+- Port suitable macOS 1.9.7–2.0.3 behavior: keep up to four ambiguous words, resolve confirmed phrase chains together and recognize common two-word phrases such as «так как» / “in the”. Bound chains to the same input field and break them on punctuation, navigation and numeric abbreviations.
+- Correct lowercase Russian short words inside English phrases immediately (`apple b google` → `apple и google`, `hello lkz` → `hello для`); preserve named capital letters in `plan B` / `vitamin D`. This replaces the earlier deferred `how is b` behavior.
+- Preserve unfamiliar words and grammatical forms: reject non-neighbor letter guesses and singular/plural or final-vowel form changes. Stop after an unsafe primary dictionary suggestion instead of searching less likely alternatives. Keep existing validated -чек/-чок and -нибуть/-нибудь rules, punctuation and joined-word corrections.
+- Add an upward arrow badge and version tooltip when an update is available; restore the original tray icon when none is available. Keep the icon size, purple artwork and both UI languages.
+- Skip pending replacement and delimiter delivery if a mouse action invalidates the caret revision while the field is being queried. Windows already queues subsequent key events; retain that mechanism and the existing signature checks. Apple permissions/notarization and text-bearing debug logs are not ported.
+- Add --december-parity-test, pure typo/form/phrase-boundary checks and RU/EN update-indicator menu tests.
+
+- Port suitable macOS 1.9.4–1.9.6 behavior: expand frequent short English words and keep letter/digit model tokens together (ь6→m6, ф4→a4, фшк ь6→air m6). Preserve Latin model tokens and frequent Russian words with digits; other RU→EN model conversions require English context or an impossible Russian initial. Short Russian tokens use the curated English list rather than arbitrary names accepted by Windows.
+- Generalize trailing dot disambiguation to comma/semicolon: preserve punctuation in `cegth,` → `супер,` and `руддщ,` → `hello,`, while still recognizing `uhb,` → `гриб` and `j,` → `об`. Prefer frequent `не` plus a comma over the dictionary-accepted inflection `неб`. Keep model/punctuation undo and code/password guards.
+- Add --macos-parity-test for real model/punctuation inputs, guarded Russian abbreviations, context and undo. The macOS-specific Ctrl+Option punctuation shortcut is not assigned on Windows.
+
+- Protect a separate list of Russian tabular abbreviations and measurement symbols from automatic layout, typo and case changes. Preserve standalone abbreviations and forms after a number; allow confirmed English layout conversions only with English phrase context. Keep punctuation, manual conversion/undo and explicit personal replacement rules. Do not retroactively convert numeric abbreviations with the following English word.
+- Add --abbreviation-test covering standalone entries, case, dots, quantities, phrase context, manual reversal, explicit rules, disabled auto-layout and code/password guards. macOS follow-up: https://github.com/DK-custom/Rasklad-MacOS/issues/1.
+
+- Use the same three-part version format as macOS: major.minor.patch in the UI and packages, with a fourth zero only in Windows file metadata. Keep existing public 1.0.x releases unchanged.
+
+- Port macOS 1.9.1 phrase rules for short words: preserve шт/рук without English context, defer short layout candidates in a phrase matching the current layout, and allow the following word to resolve the pair. Ambiguous words no longer establish the phrase language. Manual correction remains available.
+- Add RU/EN update menu: optional daily GitHub check and user-initiated installation. Validate release URLs, ZIP size, executable version, Authenticode integrity and an exact signer match. Self-signed roots require the same pinned signer; Windows trust stores remain unchanged. Replace only the EXE, keep a backup and restore it if launching fails. Restart through Explorer and the permanent shortcut.
+- Add --short-phrase-test, --update-test and --update-network-test, including pair undo, signature tampering, publisher mismatch and replacement rollback.
 
 - Treat internal hyphens and straight/curly apostrophes as word joiners. Preserve surrounding punctuation and apostrophe style during typo correction; keep abbreviation and edit-distance limits.
 - Reconstruct complete hyphenated candidates from Windows spelling-error ranges, so a component suggestion never drops the rest of the word. Check dictionary-confirmed -нибудь candidates when Windows only suggests standalone fragments.

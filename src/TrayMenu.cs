@@ -103,6 +103,157 @@ namespace RaskladWindows {
         }
     }
 
+    sealed class LearnedRulesWindow : Form {
+        private readonly ManualLearning learning;
+        private readonly ListBox rules;
+        private readonly Label status;
+        private readonly Button remove;
+        private readonly RadioButton confirmed, observations;
+        private readonly UiPalette palette;
+        private readonly Font listFont;
+
+        internal LearnedRulesWindow(ManualLearning learning, bool? dark = null) {
+            this.learning = learning;
+            Text = UiText.Get("Rasklad — обучение", "Rasklad — learning");
+            Icon = AppBranding.WindowIcon;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Font;
+            listFont = new Font(SystemFonts.MessageBoxFont.FontFamily, 10F);
+            Font = listFont;
+            ClientSize = new Size(570, 355);
+            MinimumSize = new Size(430, 270);
+            Padding = new Padding(20, 16, 20, 16);
+            palette = new UiPalette(dark ?? HintTheme.IsDark());
+            BackColor = palette.Back;
+            ForeColor = palette.Fore;
+
+            confirmed = MakeTab("Confirmed");
+            observations = MakeTab("Observations");
+            confirmed.Checked = true;
+            FlowLayoutPanel tabs = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 10), WrapContents = false };
+            tabs.Controls.Add(confirmed);
+            tabs.Controls.Add(observations);
+            rules = new ListBox { Name = "Rules", Dock = DockStyle.Fill, Sorted = true, HorizontalScrollbar = true, IntegralHeight = false,
+                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Font.Height + 15, BorderStyle = BorderStyle.None,
+                BackColor = palette.Back, ForeColor = palette.Fore };
+            rules.DrawItem += DrawRule;
+            status = new Label { Dock = DockStyle.Fill, Padding = new Padding(12), ForeColor = palette.Muted, TextAlign = ContentAlignment.MiddleCenter };
+            Panel content = new Panel { Dock = DockStyle.Fill };
+            content.Controls.Add(rules);
+            content.Controls.Add(status);
+            status.BringToFront();
+            remove = MakeButton(UiText.Get("Удалить выбранное", "Remove selected"));
+            remove.Name = "RemoveRule";
+            remove.Enabled = false;
+            Button close = MakeButton(UiText.Get("Закрыть", "Close"));
+            FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 12, 0, 0), FlowDirection = FlowDirection.RightToLeft };
+            buttons.Controls.Add(close);
+            buttons.Controls.Add(remove);
+            Controls.Add(content);
+            Controls.Add(tabs);
+            Controls.Add(buttons);
+            CancelButton = close;
+            close.Click += delegate { Close(); };
+            confirmed.CheckedChanged += delegate { if (confirmed.Checked) RefreshRules(); };
+            observations.CheckedChanged += delegate { if (observations.Checked) RefreshRules(); };
+            rules.SelectedIndexChanged += delegate { remove.Enabled = rules.SelectedIndex >= 0; };
+            remove.Click += delegate {
+                ManualLearning.Entry selected = rules.SelectedItem as ManualLearning.Entry;
+                if (selected == null) return;
+                try {
+                    learning.RemoveEntry(selected);
+                    RefreshRules();
+                } catch (IOException) { ShowSaveError(); }
+                catch (UnauthorizedAccessException) { ShowSaveError(); }
+            };
+            Activated += delegate { RefreshRules(); };
+        }
+
+        private RadioButton MakeTab(string name) {
+            var tab = new RadioButton { Name = name, Appearance = Appearance.Button, AutoSize = true, FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(0, 0, 8, 0), Padding = new Padding(12, 5, 12, 5), TextAlign = ContentAlignment.MiddleCenter };
+            tab.FlatAppearance.BorderSize = 0;
+            tab.FlatAppearance.MouseOverBackColor = palette.Hover;
+            tab.FlatAppearance.CheckedBackColor = palette.Hover;
+            RoundControl(tab);
+            return tab;
+        }
+
+        private Button MakeButton(string text) {
+            var button = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, Padding = new Padding(12, 5, 12, 5), BackColor = palette.Hover };
+            button.FlatAppearance.BorderSize = SystemInformation.HighContrast ? 1 : 0;
+            button.FlatAppearance.MouseOverBackColor = SystemInformation.HighContrast ? SystemColors.ControlDark : palette.Border;
+            RoundControl(button);
+            return button;
+        }
+
+        private static void RoundControl(Control control) {
+            if (SystemInformation.HighContrast) return;
+            Action update = delegate {
+                if (control.Width < 2 || control.Height < 2) return;
+                Region old = control.Region;
+                using (GraphicsPath shape = HintSurfaceRenderer.Shape(control.ClientRectangle, 8)) control.Region = new Region(shape);
+                if (old != null) old.Dispose();
+            };
+            control.SizeChanged += delegate { update(); };
+            update();
+        }
+
+        private void DrawRule(object sender, DrawItemEventArgs e) {
+            if (e.Index < 0) return;
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using (Brush fill = new SolidBrush(palette.Back)) e.Graphics.FillRectangle(fill, e.Bounds);
+            if (selected) {
+                SmoothingMode previous = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (Brush fill = new SolidBrush(palette.Hover))
+                using (GraphicsPath shape = HintSurfaceRenderer.Shape(Rectangle.Inflate(e.Bounds, 0, -1), SystemInformation.HighContrast ? 0 : 8))
+                    e.Graphics.FillPath(fill, shape);
+                e.Graphics.SmoothingMode = previous;
+            }
+            string text = rules.Items[e.Index].ToString();
+            Rectangle bounds = Rectangle.Inflate(e.Bounds, -10, 0);
+            TextRenderer.DrawText(e.Graphics, text, Font, bounds,
+                selected && SystemInformation.HighContrast ? SystemColors.HighlightText : palette.Fore,
+                TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.PreserveGraphicsClipping);
+            e.DrawFocusRectangle();
+        }
+
+        internal void RefreshRules() {
+            var ready = new System.Collections.Generic.List<ManualLearning.Entry>(learning.Entries(2));
+            var pending = new System.Collections.Generic.List<ManualLearning.Entry>(learning.Entries(1));
+            confirmed.Text = UiText.Get("Правила", "Rules") + "  ·  " + ready.Count;
+            observations.Text = UiText.Get("Наблюдения 1/2", "Observations 1/2") + "  ·  " + pending.Count;
+            confirmed.ForeColor = confirmed.Checked ? palette.Accent : palette.Fore;
+            observations.ForeColor = observations.Checked ? palette.Accent : palette.Fore;
+            rules.AccessibleName = confirmed.Checked ? confirmed.Text : observations.Text;
+            int width = 0;
+            rules.BeginUpdate();
+            try {
+                rules.Items.Clear();
+                foreach (ManualLearning.Entry rule in confirmed.Checked ? ready : pending) {
+                    rules.Items.Add(rule);
+                    width = Math.Max(width, TextRenderer.MeasureText(rule.ToString(), Font).Width + 20);
+                }
+            } finally { rules.EndUpdate(); }
+            rules.HorizontalExtent = width;
+            remove.Enabled = false;
+            status.Text = confirmed.Checked ? UiText.Get("Пока нет выученных правил", "No learned rules yet") :
+                UiText.Get("Пока нет наблюдений", "No observations yet");
+            status.Visible = rules.Items.Count == 0;
+        }
+
+        private void ShowSaveError() {
+            DiagnosticLog.Write("learning.save_failed");
+            MessageBox.Show(this, UiText.Get("Не удалось сохранить изменения.", "Could not save changes."), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        protected override void Dispose(bool disposing) {
+            base.Dispose(disposing);
+            if (disposing) listFont.Dispose();
+        }
+    }
+
     static class TrayMenuTests {
         private static void Require(bool value, string message) { if (!value) throw new Exception(message); }
         internal static int Run() {
@@ -117,8 +268,13 @@ namespace RaskladWindows {
                     Native.ShowWindow(form.Handle, 1);
                     TrayMenu menu = app.MenuForTest;
                     Require(app.BrandingForTest, "tray name/icon mismatch");
+                    app.SetUpdateAvailableForTest(true);
+                    Require(app.UpdateIndicatorForTest, "available update must show tray badge and version");
+                    app.SetUpdateAvailableForTest(false);
+                    Require(app.BrandingForTest, "normal tray icon must return when no update is available");
                     Require(!(menu.Items[0] is ToolStripSeparator), "leading separator must be absent");
-                    Require(menu.Items.Count == 20 && menu.Items[19].Text == UiText.Get("Выход", "Exit"), "menu commands changed");
+                    Require(menu.Items.Count == 25 && menu.Items[24].Text == UiText.Get("Выход", "Exit"), "menu commands changed");
+                    Require(menu.Items[14].Text == UiText.Get("Выученные правила…", "Learned rules…"), "learned rules command missing");
                     Require(menu.Items[1].Text == UiText.Get("Автопереключение раскладки", "Automatic layout switching"), "wrong UI language");
                     if (!UiText.Russian)
                         foreach (ToolStripItem item in menu.Items)
@@ -128,12 +284,56 @@ namespace RaskladWindows {
                         dictionary.SearchFor("raskladfixturemissingterm");
                         Require(dictionary.StatusForTest == UiText.Get("Термин не найден. Попробуйте другое написание или начало слова.", "Term not found. Try a different spelling or a word prefix."), "dictionary status language");
                     }
+                    ManualLearning learning = (ManualLearning)typeof(TrayApp).GetField("manualLearning", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(app);
+                    learning.Observe("an", false, "a", "one", "|book");
+                    learning.Observe("an", false, "a", "two", "|book");
+                    learning.Observe("teh", false, "the", "only-observation", "|door");
+                    ((ToolStripMenuItem)menu.Items[14]).PerformClick();
+                    LearnedRulesWindow rulesWindow = null;
+                    foreach (Form open in Application.OpenForms)
+                        if (open is LearnedRulesWindow) rulesWindow = (LearnedRulesWindow)open;
+                    Require(rulesWindow != null && rulesWindow.Visible, "learned rules window did not open");
+                    var rules = (ListBox)rulesWindow.Controls.Find("Rules", true)[0];
+                    var remove = (Button)rulesWindow.Controls.Find("RemoveRule", true)[0];
+                    var pendingTab = (RadioButton)rulesWindow.Controls.Find("Observations", true)[0];
+                    var confirmedTab = (RadioButton)rulesWindow.Controls.Find("Confirmed", true)[0];
+                    Require(rules.Items.Count == 1 && rules.Items[0].ToString() == "EN  [an → a] book", "confirmed rule with context missing");
+                    pendingTab.Checked = true;
+                    Require(rules.Items.Count == 1 && rules.Items[0].ToString() == "EN  [teh → the] door", "observation is missing from its section");
+                    confirmedTab.Checked = true;
+                    rules.SelectedIndex = 0;
+                    remove.PerformClick();
+                    Require(rules.Items.Count == 0 && !remove.Enabled && learning.CountForTest("an", false, "|book") == 0 &&
+                        learning.CountForTest("teh", false, "|door") == 1, "remove must delete only the selected confirmed rule");
+                    rulesWindow.Close();
+                    learning.Observe("teh", false, "the", "independent-correction", "|door");
+                    learning.Observe("b", false, "и", "initial-observation", "how is|here");
+                    foreach (bool dark in new[] { false, true }) {
+                        using (var preview = new LearnedRulesWindow(learning, dark)) {
+                            preview.RefreshRules(); preview.Show(form);
+                            var list = (ListBox)preview.Controls.Find("Rules", true)[0];
+                            Require(list.Items.Count == 1 && list.Items[0].ToString() == "EN  [teh → the] door", "promotion must move the observation into rules");
+                            ((RadioButton)preview.Controls.Find("Observations", true)[0]).Checked = true;
+                            Require(list.Items.Count == 1 && list.Items[0].ToString() == "EN  how is [b → и] here", "observations must exclude promoted rules");
+                            list.SelectedIndex = 0;
+                            using (var screenshot = new Bitmap(preview.Width, preview.Height)) {
+                                preview.DrawToBitmap(screenshot, new Rectangle(Point.Empty, screenshot.Size));
+                                screenshot.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "learning-" + (dark ? "dark" : "light") + ".png"));
+                            }
+                        }
+                    }
+                    Console.WriteLine("learning sections, promotion and selected deletion PASS");
                     Console.WriteLine("UI culture=" + System.Globalization.CultureInfo.CurrentUICulture.Name + " menu and dictionary PASS");
                     foreach (int header in new[] { 0, 7, 12 }) {
                         Require(menu.Items[header].Tag == TrayMenu.HeaderTag && !menu.Items[header].Enabled, "section header missing at " + header);
                         Require(header == 0 || menu.Items[header - 1] is ToolStripSeparator, "section separator missing at " + header);
                     }
-                    Require(menu.Items[18].Text == AppBranding.Name + " " + AppBranding.Version && !menu.Items[18].Enabled, "version row missing");
+                    Require(menu.Items[23].Text == AppBranding.Name + " " + AppBranding.Version && !menu.Items[23].Enabled, "version row missing");
+                    Require(menu.Items[20].Tag == TrayMenu.HeaderTag && menu.Items[19] is ToolStripSeparator, "update section missing");
+                    ToolStripMenuItem updates = (ToolStripMenuItem)menu.Items[22];
+                    Require(updates.Checked, "automatic update default");
+                    updates.PerformClick(); Require(!updates.Checked, "automatic update disabled");
+                    updates.PerformClick(); Require(updates.Checked, "automatic update enabled");
                     ToolStripMenuItem copilot = (ToolStripMenuItem)menu.Items[8];
                     Require(!copilot.Checked, "Copilot must be opt-in");
                     copilot.PerformClick(); Require(copilot.Checked, "Copilot toggle failed");
@@ -179,7 +379,7 @@ namespace RaskladWindows {
                     menu.Show(form, new Point(20, 20));
                     Require(menu.DarkForTest == (HintTheme.IsDark() && !SystemInformation.HighContrast), "automatic theme failed");
                     menu.Close(); Console.WriteLine("automatic Windows theme PASS");
-                    ToolStripMenuItem startup = (ToolStripMenuItem)menu.Items[16];
+                    ToolStripMenuItem startup = (ToolStripMenuItem)menu.Items[17];
                     Require(!startup.Checked && startup.Enabled, "isolated startup test must begin disabled");
                     startup.PerformClick(); Require(startup.Checked, "startup menu enable failed");
                     menu.Show(form, new Point(20, 20)); Require(startup.Checked, "startup state was not refreshed");

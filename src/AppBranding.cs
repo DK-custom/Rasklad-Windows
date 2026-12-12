@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Rasklad")]
 [assembly: AssemblyDescription("Русско-английская раскладка и правописание Windows")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.33.5")]
+[assembly: AssemblyFileVersion("1.9.9.0")]
 
 namespace RaskladWindows {
     static class AppBranding {
@@ -19,11 +19,30 @@ namespace RaskladWindows {
             get {
                 AssemblyFileVersionAttribute file = (AssemblyFileVersionAttribute)Attribute.GetCustomAttribute(
                     typeof(AppBranding).Assembly, typeof(AssemblyFileVersionAttribute));
-                return file == null ? "?" : file.Version;
+                return file == null ? "?" : new System.Version(file.Version).ToString(3);
             }
         }
         internal static readonly Icon TrayIcon = LoadIcon(SystemInformation.SmallIconSize, "Tray.Icon");
+        internal static readonly Icon UpdateTrayIcon = CreateUpdateTrayIcon();
         internal static readonly Icon WindowIcon = LoadIcon(SystemInformation.IconSize);
+        [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+        private static Icon CreateUpdateTrayIcon() {
+            using (Bitmap bitmap = TrayIcon.ToBitmap()) {
+                using (Graphics g = Graphics.FromImage(bitmap)) {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    float s = bitmap.Width, x = s * .72F, y = bitmap.Height * .27F, radius = s * .23F;
+                    using (Brush background = new SolidBrush(Color.FromArgb(69, 47, 153))) g.FillEllipse(background, x - radius, y - radius, radius * 2, radius * 2);
+                    using (Pen arrow = new Pen(Color.White, Math.Max(1F, s * .075F))) {
+                        arrow.StartCap = arrow.EndCap = LineCap.Round; arrow.LineJoin = LineJoin.Round;
+                        g.DrawLine(arrow, x, y + s * .12F, x, y - s * .12F);
+                        g.DrawLines(arrow, new[] { new PointF(x - s * .09F, y - s * .02F), new PointF(x, y - s * .12F), new PointF(x + s * .09F, y - s * .02F) });
+                    }
+                }
+                IntPtr handle = bitmap.GetHicon();
+                try { using (Icon temporary = Icon.FromHandle(handle)) return (Icon)temporary.Clone(); }
+                finally { DestroyIcon(handle); }
+            }
+        }
         private static Icon LoadIcon(Size size, string resource = "App.Icon") {
             using (Stream stream = typeof(AppBranding).Assembly.GetManifestResourceStream(resource)) {
                 if (stream == null) throw new InvalidOperationException(UiText.Get("Значок Rasklad не найден в приложении.", "The Rasklad icon is missing from the application."));

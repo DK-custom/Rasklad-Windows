@@ -9,12 +9,15 @@ $arguments = @('/nologo', '/optimize+', '/target:winexe', '/platform:x64',
     "/win32manifest:$PSScriptRoot\src\Rasklad.manifest", "/win32icon:$PSScriptRoot\assets\Rasklad.ico",
     "/resource:$PSScriptRoot\assets\Rasklad.ico,App.Icon", "/resource:$PSScriptRoot\assets\Rasklad-tray.ico,Tray.Icon",
     "/out:$target", '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:Accessibility.dll',
+    '/reference:System.Web.Extensions.dll', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
     "/reference:$wpf\WindowsBase.dll", "/reference:$wpf\UIAutomationClient.dll", "/reference:$wpf\UIAutomationTypes.dll",
     "/resource:$PSScriptRoot\dictionaries\FOLDOC.txt,IT.FOLDOC", "/resource:$PSScriptRoot\dictionaries\ru_terms.tsv,IT.Russian",
     "/resource:$PSScriptRoot\dictionaries\NOTICE.txt,IT.Notice", "/resource:$PSScriptRoot\dictionaries\Rasklad-LICENSE.txt,IT.MIT")
-foreach ($name in @('RaskladWindows', 'ITDictionary', 'RuntimeChecks', 'RuntimeSupport', 'ReplacementRules', 'HintDesign', 'TrayMenu', 'AppBranding', 'UiDpiChecks', 'CopilotChecks', 'FnKeyChecks', 'PunctuationChecks', 'StartupRegistration', 'UiText', 'CorrectionKeyChecks', 'CodeCaret')) {
+foreach ($name in @('RaskladWindows', 'ITDictionary', 'RuntimeChecks', 'RuntimeSupport', 'ReplacementRules', 'HintDesign', 'TrayMenu', 'AppBranding', 'UiDpiChecks', 'CopilotChecks', 'FnKeyChecks', 'PunctuationChecks', 'StartupRegistration', 'UiText', 'CorrectionKeyChecks', 'CodeCaret', 'AppUpdater', 'UpdateChecks')) {
     $arguments += Join-Path $PSScriptRoot "src\$name.cs"
 }
+$arguments += Join-Path $PSScriptRoot 'src\CorrectionPolicy.cs'
+$arguments += Join-Path $PSScriptRoot 'src\ManualLearning.cs'
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw "C# compiler failed: $LASTEXITCODE" }
 Write-Output $target
