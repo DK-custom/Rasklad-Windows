@@ -471,6 +471,9 @@ namespace RaskladWindows {
         private readonly ITDictionary itDictionary = ITDictionary.Load();
         private ITDictionaryWindow dictionaryWindow;
         private LearnedRulesWindow learnedRulesWindow;
+        private FnProbeWindow fnProbeWindow;
+        private FnProbeResult fnProbeResult;
+        private string fnProbeCodes = "";
         private readonly NotifyIcon tray;
         private readonly TrayMenu trayMenu;
         internal TrayMenu MenuForTest { get { return trayMenu; } }
@@ -577,8 +580,9 @@ namespace RaskladWindows {
             copilotItem = new ToolStripMenuItem(UiText.Get("Использовать клавишу Copilot", "Use the Copilot key"), null, delegate {
                 copilotEnabled = !copilotEnabled; copilotItem.Checked = copilotEnabled; copilotChord = false; SaveSettings(); });
             copilotItem.Checked = copilotEnabled;
-            fnItem = new ToolStripMenuItem(UiText.Get("Fn — переключать RU / EN", "Fn — switch RU / EN"), null, delegate {
-                fnEnabled = !fnEnabled; fnItem.Checked = fnEnabled; fnArmed = fnKeyDown = false; SaveSettings(); });
+            if (!Program.TestMode) fnProbeResult = FnProbeWindow.LoadResult(out fnProbeCodes);
+            if (fnProbeResult == FnProbeResult.NoSignal || fnProbeResult == FnProbeResult.DifferentSignal) fnEnabled = false;
+            fnItem = new ToolStripMenuItem(UiText.Get("Fn — переключать RU / EN", "Fn — switch RU / EN"), null, delegate { ToggleFn(); });
             fnItem.Checked = fnEnabled;
             excludeItem = new ToolStripMenuItem(UiText.Get("Исключить последнее приложение ввода", "Exclude the last typing application"), null, delegate { ToggleExcludedApp(); });
             customWordItem = new ToolStripMenuItem(UiText.Get("Добавить последнее незнакомое слово", "Add the last unrecognized word"));
@@ -2035,6 +2039,38 @@ namespace RaskladWindows {
             return (style & Native.ES_PASSWORD) != 0;
         }
 
+        private void ToggleFn() {
+            if (fnEnabled || fnProbeResult == FnProbeResult.Supported) {
+                SetFnEnabled(!fnEnabled);
+                return;
+            }
+            if (fnProbeResult != FnProbeResult.Unknown) {
+                string report = FnProbeWindow.Describe(fnProbeResult);
+                if (!String.IsNullOrEmpty(fnProbeCodes)) report += "\r\n\r\n" + fnProbeCodes;
+                MessageBox.Show(report, AppBranding.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (fnProbeWindow == null || fnProbeWindow.IsDisposed) {
+                fnProbeWindow = new FnProbeWindow(delegate(FnProbeResult result, string codes) {
+                    fnProbeResult = result;
+                    fnProbeCodes = codes;
+                    SetFnEnabled(result == FnProbeResult.Supported);
+                    if (!Program.TestMode && !FnProbeWindow.Save(result, codes))
+                        MessageBox.Show(UiText.Get("Результат сохранён только до выхода из Rasklad.", "The result is remembered until Rasklad exits."),
+                            AppBranding.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                });
+            }
+            fnProbeWindow.Show();
+            fnProbeWindow.Activate();
+        }
+
+        private void SetFnEnabled(bool enabled) {
+            fnEnabled = enabled;
+            fnItem.Checked = enabled;
+            fnArmed = fnKeyDown = false;
+            SaveSettings();
+        }
+
         private async void SwitchFnLayout(IntPtr window, IntPtr focus) {
             for (int i = 0; i < 15 && (pending != null || undoPending); i++) await Task.Delay(50);
             if (!fnEnabled || pending != null || undoPending || Native.GetForegroundWindow() != window) return;
@@ -2067,6 +2103,11 @@ namespace RaskladWindows {
             DiagnosticLog.Write("layout.fn_requested");
         }
 
+        // Standalone Fn observed on ThinkPad. The probe uses the same signature as layout switching.
+        internal static bool IsKnownFnSignal(Native.KbdData key) {
+            return key.vkCode == 255 && key.scanCode == 99 && (key.flags & 1) != 0;
+        }
+
         private IntPtr KeyboardHook(int code, IntPtr wParam, IntPtr lParam) {
             if (code < 0) return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
             Native.KbdData key = (Native.KbdData)Marshal.PtrToStructure(lParam, typeof(Native.KbdData));
@@ -2078,6 +2119,12 @@ namespace RaskladWindows {
             bool externalKey = key.extraInfo != Native.OurInputMarker && key.extraInfo != CopilotPauseMarker &&
                 key.extraInfo != Native.ReplayInputMarker &&
                 ((key.flags & Native.LLKHF_INJECTED) == 0 || Program.TestMode && key.extraInfo == UIntPtr.Zero);
+            if (fnProbeWindow != null && !fnProbeWindow.IsDisposed && fnProbeWindow.Visible &&
+                Native.GetForegroundWindow() == fnProbeWindow.Handle) {
+                if (externalKey && (keyDownEvent || message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP))
+                    fnProbeWindow.Observe(key, keyDownEvent);
+                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+            }
             if (externalKey && correctionKey >= 162 && correctionKey <= 165) {
                 bool pairedAltGr = vk == 165 && keyDownEvent && altGrControlCandidate && key.time == altGrControlTime;
                 if (keyDownEvent) {
@@ -2110,7 +2157,7 @@ namespace RaskladWindows {
             }
             // Standalone Fn observed on this ThinkPad: VK_FF, extended scan E0 63.
             // Firmware sends no such event for the tested Fn+F1 combination.
-            if (vk == 255 && key.scanCode == 99 && (key.flags & 1) != 0 &&
+            if (IsKnownFnSignal(key) &&
                 ((key.flags & Native.LLKHF_INJECTED) == 0 || Program.TestMode && key.extraInfo == UIntPtr.Zero)) {
                 if (keyDownEvent && !fnKeyDown) {
                     fnKeyDown = true; fnWindow = Native.GetForegroundWindow(); fnFocus = FocusedWindow(fnWindow);
@@ -2545,6 +2592,7 @@ namespace RaskladWindows {
             tray.Visible = false; tray.Dispose(); trayMenu.Dispose(); suggestionPopup.Dispose(); dispatcher.Dispose(); speller.Dispose();
             if (dictionaryWindow != null) dictionaryWindow.Dispose();
             if (learnedRulesWindow != null) learnedRulesWindow.Dispose();
+            if (fnProbeWindow != null) fnProbeWindow.Dispose();
             base.ExitThreadCore();
         }
     }

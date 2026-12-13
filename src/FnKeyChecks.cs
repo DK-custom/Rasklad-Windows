@@ -10,7 +10,7 @@ using System.Windows.Forms;
 namespace RaskladWindows {
     static class FnKeyChecks {
         [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr window);
-        private static void Event(TrayApp app, uint vk, uint scan, bool up, bool extended = true) {
+        internal static void Event(TrayApp app, uint vk, uint scan, bool up, bool extended = true) {
             Native.KbdData key = new Native.KbdData { vkCode = vk, scanCode = scan, flags = (extended ? 1u : 0u) | (up ? 128u : 0u) };
             IntPtr data = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Native.KbdData)));
             try {
@@ -25,6 +25,17 @@ namespace RaskladWindows {
         }
         private static int Language(Form form) { return unchecked((ushort)Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(form.Handle, IntPtr.Zero)).ToInt64()); }
         private static void Check(bool value, string name) { Console.WriteLine(name + ": " + value); if (!value) throw new Exception(name); }
+        private static void CheckProbePersistence() {
+            string testKey = @"Software\Rasklad\FnProbeTest-" + Guid.NewGuid().ToString("N");
+            try {
+                string codes;
+                Check(FnProbeWindow.LoadResult(out codes, testKey) == FnProbeResult.Unknown, "new Fn profile starts untested");
+                foreach (FnProbeResult result in new[] { FnProbeResult.Supported, FnProbeResult.NoSignal, FnProbeResult.DifferentSignal }) {
+                    Check(FnProbeWindow.Save(result, "UP VK=A1 SC=36 E0=0", testKey) &&
+                        FnProbeWindow.LoadResult(out codes, testKey) == result && codes == "UP VK=A1 SC=36 E0=0", "saved Fn profile can be reopened: " + result);
+                }
+            } finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(testKey, false); }
+        }
         private static async Task Stress(TrayApp app, Form form, TextBox box) {
             foreach (int interval in new[] { 5, 40, 120 }) {
                 Queue<double> sent = new Queue<double>();
@@ -109,6 +120,7 @@ namespace RaskladWindows {
                         Event(app, 255, 99, false); Event(app, 255, 99, true); await Task.Delay(350);
                         Check(Language(form) != before, "Fn works without text input");
                         Check(box.Text == "unchanged" && other.Text == "", "Fn sends no text");
+                        CheckProbePersistence();
                     } catch (Exception ex) { Console.Error.WriteLine(ex); result = 1; }
                     finally { form.Close(); app.ExitThread(); }
                 };

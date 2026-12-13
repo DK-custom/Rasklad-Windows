@@ -340,8 +340,38 @@ namespace RaskladWindows {
                     copilot.PerformClick(); Require(!copilot.Checked, "Copilot toggle restore failed");
                     ToolStripMenuItem fn = (ToolStripMenuItem)menu.Items[9];
                     Require(!fn.Checked, "Fn must be opt-in");
-                    fn.PerformClick(); Require(fn.Checked, "Fn toggle failed");
+                    fn.PerformClick();
+                    FnProbeWindow probe = null;
+                    foreach (Form open in Application.OpenForms) if (open is FnProbeWindow) probe = (FnProbeWindow)open;
+                    Require(probe != null && probe.Visible && !fn.Checked, "first Fn activation must open the check before enabling");
+                    Native.SetForegroundWindow(probe.Handle);
+                    await Task.Delay(90);
+                    Require(Native.GetForegroundWindow() == probe.Handle, "Fn probe must be focused");
+                    var saveFn = (Button)probe.Controls.Find("SaveFnProbe", true)[0];
+                    Require(!saveFn.Enabled, "incomplete Fn check must not be saved");
+                    FnKeyChecks.Event(app, 255, 99, false);
+                    FnKeyChecks.Event(app, 255, 99, true);
+                    Require(!saveFn.Enabled && !fn.Checked, "recognized signal must wait for control key and save");
+                    FnKeyChecks.Event(app, 0xA1, 0x36, false, false);
+                    FnKeyChecks.Event(app, 0xA1, 0x36, true, false);
+                    Require(saveFn.Enabled, "right Shift must complete the Fn check");
+                    saveFn.PerformClick();
+                    Require(fn.Checked && probe.IsDisposed, "saving a compatible Fn must enable switching");
+                    fn.PerformClick(); Require(!fn.Checked, "Fn toggle off failed");
+                    fn.PerformClick(); Require(fn.Checked, "remembered Fn toggle on failed");
+                    foreach (Form open in Application.OpenForms) Require(!(open is FnProbeWindow), "remembered Fn must not reopen the check");
                     fn.PerformClick(); Require(!fn.Checked, "Fn toggle restore failed");
+                    foreach (bool different in new[] { false, true }) {
+                        FnProbeResult savedProbe = FnProbeResult.Unknown;
+                        using (var sample = new FnProbeWindow(delegate(FnProbeResult outcome, string codes) { savedProbe = outcome; })) {
+                            sample.Show(form);
+                            if (different) sample.Observe(new Native.KbdData { vkCode = 0xFF, scanCode = 0x55 }, true);
+                            sample.Observe(new Native.KbdData { vkCode = 0xA1, scanCode = 0x36 }, false);
+                            ((Button)sample.Controls.Find("SaveFnProbe", true)[0]).PerformClick();
+                        }
+                        Require(savedProbe == (different ? FnProbeResult.DifferentSignal : FnProbeResult.NoSignal), "Fn diagnostic must distinguish the absence of a signal from a different code");
+                    }
+                    Console.WriteLine("Fn first-run check, stored toggle and diagnostic outcomes PASS");
                     ToolStripMenuItem correction = (ToolStripMenuItem)menu.Items[10];
                     Require(correction.DropDownItems.Count == 5, "correction key options missing");
                     ToolStripMenuItem pause = (ToolStripMenuItem)correction.DropDownItems[0], ctrl = (ToolStripMenuItem)correction.DropDownItems[4];

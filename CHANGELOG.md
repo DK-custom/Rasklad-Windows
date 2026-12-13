@@ -1,3 +1,7 @@
+# Unreleased — Windows 1.9.11
+
+- Run an optional-to-complete, one-time hardware check when Fn layout switching is first enabled on a computer. A right Shift control distinguishes no standalone event from an unfamiliar code. Save the result locally and reuse it on later toggles.
+
 # Rasklad 1.9.10 — Windows x64
 
 - Refresh the installer with the Windows 11 light style and Rasklad artwork. Keep the Russian/English language picker and use the native Windows drop-down control. The Windows display language remains the default selection.
