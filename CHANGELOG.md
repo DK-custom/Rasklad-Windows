@@ -1,6 +1,6 @@
 # Unreleased — Windows 1.9.10
 
-- Update the installer's light and dark appearance and use the Rasklad artwork. Select Russian or English automatically from the Windows display language, with English as the fallback and `/LANG` available for an explicit choice.
+- Refresh the installer with the Windows 11 light style and Rasklad artwork. Keep the Russian/English language picker and use the native Windows drop-down control. The Windows display language remains the default selection.
 
 # Rasklad 1.9.9 — Windows x64
 
