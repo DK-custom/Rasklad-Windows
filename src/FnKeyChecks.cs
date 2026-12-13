@@ -28,12 +28,20 @@ namespace RaskladWindows {
         private static void CheckProbePersistence() {
             string testKey = @"Software\Rasklad\FnProbeTest-" + Guid.NewGuid().ToString("N");
             try {
-                string codes;
-                Check(FnProbeWindow.LoadResult(out codes, testKey) == FnProbeResult.Unknown, "new Fn profile starts untested");
+                string codes; uint scan;
+                Check(FnProbeWindow.LoadResult(out codes, out scan, testKey) == FnProbeResult.Unknown, "new Fn profile starts untested");
                 foreach (FnProbeResult result in new[] { FnProbeResult.Supported, FnProbeResult.NoSignal, FnProbeResult.DifferentSignal }) {
-                    Check(FnProbeWindow.Save(result, "UP VK=A1 SC=36 E0=0", testKey) &&
-                        FnProbeWindow.LoadResult(out codes, testKey) == result && codes == "UP VK=A1 SC=36 E0=0", "saved Fn profile can be reopened: " + result);
+                    uint expected = result == FnProbeResult.Supported ? 0x6Au : 0u;
+                    Check(FnProbeWindow.Save(result, "UP VK=A1 SC=36 E0=0", expected, testKey) &&
+                        FnProbeWindow.LoadResult(out codes, out scan, testKey) == result && scan == expected && codes == "UP VK=A1 SC=36 E0=0",
+                        "saved Fn profile and learned scan can be reopened: " + result);
                 }
+                const string maibenben = "DOWN VK=FF SC=78 E0=1\r\nUP VK=FF SC=78 E0=1\r\n";
+                Check(FnProbeWindow.Save(FnProbeResult.DifferentSignal, maibenben, 0, testKey) &&
+                    FnProbeWindow.LoadResult(out codes, out scan, testKey) == FnProbeResult.Supported && scan == 0x78 && codes == maibenben,
+                    "old Maibenben report becomes compatible without a new check");
+                Check(FnProbeWindow.Save(FnProbeResult.DifferentSignal, "DOWN VK=FF SC=78 E0=1\r\n", 0, testKey) &&
+                    FnProbeWindow.LoadResult(out codes, out scan, testKey) == FnProbeResult.DifferentSignal && scan == 0, "incomplete report remains unsupported");
             } finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(testKey, false); }
         }
         private static async Task Stress(TrayApp app, Form form, TextBox box) {
@@ -92,13 +100,20 @@ namespace RaskladWindows {
                         await Task.Delay(150); Check(box.Focused && Native.GetForegroundWindow() == form.Handle, "focus");
                         IntPtr english = (IntPtr)typeof(TrayApp).GetField("englishLayout", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(app);
                         IntPtr ignored; Native.SendMessageTimeout(form.Handle, Native.WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, english, 2, 150, out ignored);
+                        await Task.Delay(100); // Let layout/font notifications settle before setting up the selection.
+                        Check(box.Focused && Native.GetForegroundWindow() == form.Handle, "focus after test layout setup");
+                        box.Text = "unchanged";
                         box.SelectAll(); // Select after initial language/font setup, before testing Fn.
                         Check(box.Text == "unchanged" && box.SelectionLength == 9, "initial text and selection after language setup");
                         if (stress) { await Stress(app, form, box); return; }
                         for (int tap = 0; tap < 6; tap++) {
                             Event(app, 255, 99, false); Event(app, 255, 99, false); await Task.Delay(40);
                             Check(Language(form) == (tap % 2 == 0 ? 0x409 : 0x419), "no change before release " + tap);
+                            bool armed = (bool)typeof(TrayApp).GetField("fnArmed", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(app);
                             Event(app, 255, 99, true); await Task.Delay(350);
+                            if (Language(form) != (tap % 2 == 0 ? 0x419 : 0x409))
+                                Console.WriteLine("Fn toggle diagnostic: armed=" + armed + " foreground=" + (Native.GetForegroundWindow() == form.Handle) +
+                                    " direct=" + app.FnDirectForTest + " fallback=" + app.FnFallbackForTest + " language=" + Language(form).ToString("X"));
                             Check(Language(form) == (tap % 2 == 0 ? 0x419 : 0x409), "Fn toggle " + tap);
                             Check(box.Text == "unchanged" && box.SelectionLength == 9, "text/selection unchanged " + tap);
                         }
@@ -107,6 +122,14 @@ namespace RaskladWindows {
                         await Task.Delay(120); Check(Language(form) == before, "Fn combination unchanged");
                         Event(app, 255, 98, false); Event(app, 255, 98, true); await Task.Delay(120);
                         Check(Language(form) == before, "other scan code ignored");
+                        Event(app, 255, 0x78, false); await Task.Delay(80);
+                        Check(Language(form) == before, "Maibenben Fn waits for release");
+                        Event(app, 255, 0x78, true); await Task.Delay(350);
+                        Check(Language(form) != before, "Maibenben Fn E0 78 switches the layout");
+                        Event(app, 255, 0x78, false); Event(app, 255, 0x78, true); await Task.Delay(350);
+                        Check(Language(form) == before, "second Maibenben Fn restores the layout");
+                        Event(app, 255, 0x78, false); Event(app, 112, 59, false, false); Event(app, 112, 59, true, false); Event(app, 255, 0x78, true);
+                        await Task.Delay(150); Check(Language(form) == before, "Maibenben Fn combination stays unchanged");
                         Enable(app, false); Event(app, 255, 99, false); Event(app, 255, 99, true); await Task.Delay(120);
                         Check(Language(form) == before, "disabled Fn unchanged");
                         Enable(app, true); Event(app, 255, 99, false);
@@ -120,6 +143,12 @@ namespace RaskladWindows {
                         Event(app, 255, 99, false); Event(app, 255, 99, true); await Task.Delay(350);
                         Check(Language(form) != before, "Fn works without text input");
                         Check(box.Text == "unchanged" && other.Text == "", "Fn sends no text");
+                        typeof(TrayApp).GetField("fnLearnedScan", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(app, 0x6Au);
+                        before = Language(form);
+                        Event(app, 255, 0x78, false); Event(app, 255, 0x78, true); await Task.Delay(150);
+                        Check(Language(form) == before, "learned code excludes another hardware signature");
+                        Event(app, 255, 0x6A, false); Event(app, 255, 0x6A, true); await Task.Delay(350);
+                        Check(Language(form) != before, "newly learned Fn code switches the layout");
                         CheckProbePersistence();
                     } catch (Exception ex) { Console.Error.WriteLine(ex); result = 1; }
                     finally { form.Close(); app.ExitThread(); }

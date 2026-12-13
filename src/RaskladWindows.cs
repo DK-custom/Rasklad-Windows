@@ -474,6 +474,7 @@ namespace RaskladWindows {
         private FnProbeWindow fnProbeWindow;
         private FnProbeResult fnProbeResult;
         private string fnProbeCodes = "";
+        private uint fnLearnedScan;
         private readonly NotifyIcon tray;
         private readonly TrayMenu trayMenu;
         internal TrayMenu MenuForTest { get { return trayMenu; } }
@@ -536,6 +537,7 @@ namespace RaskladWindows {
         private bool altGrControlCandidate;
         private static readonly UIntPtr CopilotPauseMarker = new UIntPtr(0x52434F50);
         private bool fnEnabled, fnKeyDown, fnArmed;
+        private uint fnHeldScan;
         private IntPtr fnWindow, fnFocus;
         internal int FnDirectForTest, FnFallbackForTest;
         internal bool PopupVisibleForTest { get { return suggestionPopup.Visible; } }
@@ -580,7 +582,7 @@ namespace RaskladWindows {
             copilotItem = new ToolStripMenuItem(UiText.Get("Использовать клавишу Copilot", "Use the Copilot key"), null, delegate {
                 copilotEnabled = !copilotEnabled; copilotItem.Checked = copilotEnabled; copilotChord = false; SaveSettings(); });
             copilotItem.Checked = copilotEnabled;
-            if (!Program.TestMode) fnProbeResult = FnProbeWindow.LoadResult(out fnProbeCodes);
+            if (!Program.TestMode) fnProbeResult = FnProbeWindow.LoadResult(out fnProbeCodes, out fnLearnedScan);
             if (fnProbeResult == FnProbeResult.NoSignal || fnProbeResult == FnProbeResult.DifferentSignal) fnEnabled = false;
             fnItem = new ToolStripMenuItem(UiText.Get("Fn — переключать RU / EN", "Fn — switch RU / EN"), null, delegate { ToggleFn(); });
             fnItem.Checked = fnEnabled;
@@ -2051,11 +2053,12 @@ namespace RaskladWindows {
                 return;
             }
             if (fnProbeWindow == null || fnProbeWindow.IsDisposed) {
-                fnProbeWindow = new FnProbeWindow(delegate(FnProbeResult result, string codes) {
+                fnProbeWindow = new FnProbeWindow(delegate(FnProbeResult result, string codes, uint scan) {
                     fnProbeResult = result;
                     fnProbeCodes = codes;
+                    fnLearnedScan = scan;
                     SetFnEnabled(result == FnProbeResult.Supported);
-                    if (!Program.TestMode && !FnProbeWindow.Save(result, codes))
+                    if (!Program.TestMode && !FnProbeWindow.Save(result, codes, scan))
                         MessageBox.Show(UiText.Get("Результат сохранён только до выхода из Rasklad.", "The result is remembered until Rasklad exits."),
                             AppBranding.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 });
@@ -2103,9 +2106,8 @@ namespace RaskladWindows {
             DiagnosticLog.Write("layout.fn_requested");
         }
 
-        // Standalone Fn observed on ThinkPad. The probe uses the same signature as layout switching.
-        internal static bool IsKnownFnSignal(Native.KbdData key) {
-            return key.vkCode == 255 && key.scanCode == 99 && (key.flags & 1) != 0;
+        internal static bool IsFnCandidate(Native.KbdData key) {
+            return key.vkCode == 0xFF && key.scanCode > 0 && key.scanCode <= 0xFF && (key.flags & 1) != 0;
         }
 
         private IntPtr KeyboardHook(int code, IntPtr wParam, IntPtr lParam) {
@@ -2155,13 +2157,15 @@ namespace RaskladWindows {
                     }
                 }
             }
-            // Standalone Fn observed on this ThinkPad: VK_FF, extended scan E0 63.
-            // Firmware sends no such event for the tested Fn+F1 combination.
-            if (IsKnownFnSignal(key) &&
+            // Profiles without a learned code keep the two verified hardware signatures.
+            if (IsFnCandidate(key) && (fnLearnedScan == 0 ? key.scanCode == 0x63 || key.scanCode == 0x78 : key.scanCode == fnLearnedScan) &&
                 ((key.flags & Native.LLKHF_INJECTED) == 0 || Program.TestMode && key.extraInfo == UIntPtr.Zero)) {
                 if (keyDownEvent && !fnKeyDown) {
                     fnKeyDown = true; fnWindow = Native.GetForegroundWindow(); fnFocus = FocusedWindow(fnWindow);
+                    fnHeldScan = key.scanCode;
                     fnArmed = fnEnabled && !Down(vk) && !Pressed(Native.VK_SHIFT);
+                } else if (fnHeldScan != key.scanCode) {
+                    if (keyDownEvent) fnArmed = false;
                 } else if (message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP) {
                     bool activate = fnKeyDown && fnArmed; fnKeyDown = fnArmed = false;
                     IntPtr window = fnWindow, focus = fnFocus;

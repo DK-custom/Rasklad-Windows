@@ -103,6 +103,41 @@ namespace RaskladWindows {
         }
     }
 
+    sealed class TrayDialogButton : Button {
+        private readonly UiPalette palette;
+        private bool hover;
+
+        internal TrayDialogButton(string text, UiPalette palette) {
+            this.palette = palette;
+            Text = text;
+            AutoSize = true;
+            FlatStyle = FlatStyle.Flat;
+            BackColor = palette.Back;
+            ForeColor = palette.Fore;
+            Padding = new Padding(12, 5, 12, 5);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e) {
+            if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
+            e.Graphics.Clear(palette.Back);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle bounds = ClientRectangle;
+            bounds.Inflate(-1, -1);
+            using (GraphicsPath shape = HintSurfaceRenderer.Shape(bounds, 8))
+            using (Brush fill = new SolidBrush(Enabled && hover ? palette.Border : palette.Hover))
+                e.Graphics.FillPath(fill, shape);
+            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, Enabled ? palette.Fore : palette.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            if (Focused && ShowFocusCues) {
+                bounds.Inflate(-5, -4);
+                ControlPaint.DrawFocusRectangle(e.Graphics, bounds, palette.Fore, palette.Hover);
+            }
+        }
+    }
+
     sealed class LearnedRulesWindow : Form {
         private readonly ManualLearning learning;
         private readonly ListBox rules;
@@ -142,10 +177,10 @@ namespace RaskladWindows {
             content.Controls.Add(rules);
             content.Controls.Add(status);
             status.BringToFront();
-            remove = MakeButton(UiText.Get("Удалить выбранное", "Remove selected"));
+            remove = new TrayDialogButton(UiText.Get("Удалить выбранное", "Remove selected"), palette);
             remove.Name = "RemoveRule";
             remove.Enabled = false;
-            Button close = MakeButton(UiText.Get("Закрыть", "Close"));
+            Button close = new TrayDialogButton(UiText.Get("Закрыть", "Close"), palette);
             FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 12, 0, 0), FlowDirection = FlowDirection.RightToLeft };
             buttons.Controls.Add(close);
             buttons.Controls.Add(remove);
@@ -177,14 +212,6 @@ namespace RaskladWindows {
             tab.FlatAppearance.CheckedBackColor = palette.Hover;
             RoundControl(tab);
             return tab;
-        }
-
-        private Button MakeButton(string text) {
-            var button = new Button { Text = text, FlatStyle = FlatStyle.Flat, AutoSize = true, Padding = new Padding(12, 5, 12, 5), BackColor = palette.Hover };
-            button.FlatAppearance.BorderSize = SystemInformation.HighContrast ? 1 : 0;
-            button.FlatAppearance.MouseOverBackColor = SystemInformation.HighContrast ? SystemColors.ControlDark : palette.Border;
-            RoundControl(button);
-            return button;
         }
 
         private static void RoundControl(Control control) {
@@ -349,27 +376,47 @@ namespace RaskladWindows {
                     Require(Native.GetForegroundWindow() == probe.Handle, "Fn probe must be focused");
                     var saveFn = (Button)probe.Controls.Find("SaveFnProbe", true)[0];
                     Require(!saveFn.Enabled, "incomplete Fn check must not be saved");
-                    FnKeyChecks.Event(app, 255, 99, false);
-                    FnKeyChecks.Event(app, 255, 99, true);
-                    Require(!saveFn.Enabled && !fn.Checked, "recognized signal must wait for control key and save");
-                    FnKeyChecks.Event(app, 0xA1, 0x36, false, false);
-                    FnKeyChecks.Event(app, 0xA1, 0x36, true, false);
-                    Require(saveFn.Enabled, "right Shift must complete the Fn check");
+                    FnKeyChecks.Event(app, 255, 0x78, false);
+                    FnKeyChecks.Event(app, 255, 0x78, true);
+                    for (int i = 1; i <= 3; i++) {
+                        FnKeyChecks.Event(app, 255, 0x6A, false);
+                        FnKeyChecks.Event(app, 255, 0x6A, true);
+                        Require(saveFn.Enabled == (i == 3) && !fn.Checked, "Fn learning must wait for three matching taps and explicit save");
+                    }
                     saveFn.PerformClick();
                     Require(fn.Checked && probe.IsDisposed, "saving a compatible Fn must enable switching");
+                    Require((uint)typeof(TrayApp).GetField("fnLearnedScan", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(app) == 0x6A, "learned scan code was not retained");
                     fn.PerformClick(); Require(!fn.Checked, "Fn toggle off failed");
                     fn.PerformClick(); Require(fn.Checked, "remembered Fn toggle on failed");
                     foreach (Form open in Application.OpenForms) Require(!(open is FnProbeWindow), "remembered Fn must not reopen the check");
                     fn.PerformClick(); Require(!fn.Checked, "Fn toggle restore failed");
                     foreach (bool different in new[] { false, true }) {
                         FnProbeResult savedProbe = FnProbeResult.Unknown;
-                        using (var sample = new FnProbeWindow(delegate(FnProbeResult outcome, string codes) { savedProbe = outcome; })) {
+                        using (var sample = new FnProbeWindow(delegate(FnProbeResult outcome, string codes, uint scan) { savedProbe = outcome; })) {
                             sample.Show(form);
                             if (different) sample.Observe(new Native.KbdData { vkCode = 0xFF, scanCode = 0x55 }, true);
-                            sample.Observe(new Native.KbdData { vkCode = 0xA1, scanCode = 0x36 }, false);
+                            sample.Observe(new Native.KbdData { vkCode = 0xA3, scanCode = 0x1D, flags = 1 }, false);
                             ((Button)sample.Controls.Find("SaveFnProbe", true)[0]).PerformClick();
                         }
                         Require(savedProbe == (different ? FnProbeResult.DifferentSignal : FnProbeResult.NoSignal), "Fn diagnostic must distinguish the absence of a signal from a different code");
+                    }
+                    foreach (bool dark in new[] { false, true }) {
+                        using (var preview = new FnProbeWindow(delegate { }, dark)) {
+                            preview.Show(form);
+                            var previewSave = (Button)preview.Controls.Find("SaveFnProbe", true)[0];
+                            Require(previewSave is TrayDialogButton, "Fn uses shared dialog button renderer");
+                            for (int i = 0; i < 3; i++) {
+                                preview.Observe(new Native.KbdData { vkCode = 0xFF, scanCode = 0x78, flags = 1 }, true);
+                                preview.Observe(new Native.KbdData { vkCode = 0xFF, scanCode = 0x78, flags = 129 }, false);
+                            }
+                            using (var screenshot = new Bitmap(preview.Width, preview.Height)) {
+                                preview.DrawToBitmap(screenshot, new Rectangle(Point.Empty, screenshot.Size));
+                                Point origin = preview.PointToScreen(Point.Empty);
+                                origin.Offset(-preview.Left, -preview.Top);
+                                using (var client = screenshot.Clone(new Rectangle(origin, preview.ClientSize), screenshot.PixelFormat))
+                                    client.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "fn-probe-" + (dark ? "dark" : "light") + ".png"));
+                            }
+                        }
                     }
                     Console.WriteLine("Fn first-run check, stored toggle and diagnostic outcomes PASS");
                     ToolStripMenuItem correction = (ToolStripMenuItem)menu.Items[10];

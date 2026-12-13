@@ -1,3 +1,8 @@
+# Unreleased — Windows 1.9.12
+
+- Learn a standalone Fn signal from three matching taps and save its scan code locally. Recognize the `VK=FF`, `E0 78` signal reported by Maibenben and reuse a complete saved report after upgrading. The diagnostic also accepts right Shift or right Ctrl when there is no Fn response.
+- Use the shared Rasklad window palette, font and rounded buttons in the Fn prompt, with readable labels in both system themes.
+
 # Rasklad 1.9.11 — Windows x64
 
 - Run a one-time hardware check when Fn layout switching is first enabled on a computer. Right Shift confirms that the check is receiving keyboard events. Save the result locally and reuse it on later toggles. Copy unfamiliar key codes from the check window for diagnosis.
