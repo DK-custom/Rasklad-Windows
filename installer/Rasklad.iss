@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.9.9"
+  #define AppVersion "1.9.10"
 #endif
 #ifndef PackageDir
   #error PackageDir is required
@@ -20,8 +20,11 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.18362
-WizardStyle=modern dynamic
-WizardSizePercent=100
+WizardStyle=modern dynamic polar hidebevels
+WizardSmallImageFile=..\assets\Rasklad-icon.png
+WizardSmallImageFileDynamicDark=..\assets\Rasklad-icon.png
+LanguageDetectionMethod=uilanguage
+ShowLanguageDialog=no
 SetupIconFile=..\assets\Rasklad.ico
 UninstallDisplayIcon={app}\Rasklad.exe
 LicenseFile=..\LICENSE
@@ -39,8 +42,8 @@ VersionInfoVersion={#AppVersion}.0
 ChangesAssociations=no
 
 [Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"; Flags: checkedonce

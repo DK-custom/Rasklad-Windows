@@ -1,3 +1,7 @@
+# Unreleased — Windows 1.9.10
+
+- Update the installer's light and dark appearance and use the Rasklad artwork. Select Russian or English automatically from the Windows display language, with English as the fallback and `/LANG` available for an explicit choice.
+
 # Rasklad 1.9.9 — Windows x64
 
 - Undoing a verified learned replacement with the correction key weakens only the exact rule that was applied. It returns to Observations at 1/2 and needs a new manual correction to reactivate. Redo does not change the count.
