@@ -1,6 +1,6 @@
-# Unreleased — Windows 1.9.11
+# Rasklad 1.9.11 — Windows x64
 
-- Run an optional-to-complete, one-time hardware check when Fn layout switching is first enabled on a computer. A right Shift control distinguishes no standalone event from an unfamiliar code. Save the result locally and reuse it on later toggles.
+- Run a one-time hardware check when Fn layout switching is first enabled on a computer. Right Shift confirms that the check is receiving keyboard events. Save the result locally and reuse it on later toggles. Copy unfamiliar key codes from the check window for diagnosis.
 
 # Rasklad 1.9.10 — Windows x64
 
