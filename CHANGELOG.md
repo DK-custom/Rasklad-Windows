@@ -1,4 +1,4 @@
-# Unreleased — Windows 1.9.10
+# Rasklad 1.9.10 — Windows x64
 
 - Refresh the installer with the Windows 11 light style and Rasklad artwork. Keep the Russian/English language picker and use the native Windows drop-down control. The Windows display language remains the default selection.
 

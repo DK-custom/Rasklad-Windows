@@ -8,7 +8,7 @@ Windows-версия проекта [Rasklad для macOS](https://github.com/DK
 
 Скачать установщик и portable ZIP: [последний выпуск](https://github.com/DK-custom/Rasklad-Windows/releases/latest).
 
-Последний выпуск для Windows — **1.9.9**. Подробности — в [CHANGELOG.md](CHANGELOG.md).
+Последний выпуск для Windows — **1.9.10**. Подробности — в [CHANGELOG.md](CHANGELOG.md).
 
 ## Возможности
 

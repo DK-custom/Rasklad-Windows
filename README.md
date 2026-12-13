@@ -6,7 +6,7 @@ A free, open-source **Punto Switcher alternative for Windows 10/11**. Rasklad au
 
 **[Download the latest Windows installer or portable ZIP](https://github.com/DK-custom/Rasklad-Windows/releases/latest)**
 
-The latest Windows release is **1.9.9**. See [CHANGELOG.md](CHANGELOG.md) for details.
+The latest Windows release is **1.9.10**. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 The Windows application is developed separately from [Rasklad for macOS](https://github.com/DK-custom/Rasklad-MacOS). Releases and platform-specific shortcuts are independent.
 
