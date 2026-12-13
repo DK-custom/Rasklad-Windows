@@ -1,4 +1,4 @@
-# Unreleased — Windows 1.9.12
+# Rasklad 1.9.12 — Windows x64
 
 - Learn a standalone Fn signal from three matching taps and save its scan code locally. Recognize the `VK=FF`, `E0 78` signal reported by Maibenben and reuse a complete saved report after upgrading. The diagnostic also accepts right Shift or right Ctrl when there is no Fn response.
 - Use the shared Rasklad window palette, font and rounded buttons in the Fn prompt, with readable labels in both system themes.

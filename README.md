@@ -6,7 +6,7 @@ A free, open-source **Punto Switcher alternative for Windows 10/11**. Rasklad au
 
 **[Download the latest Windows installer or portable ZIP](https://github.com/DK-custom/Rasklad-Windows/releases/latest)**
 
-The latest Windows release is **1.9.11**. See [CHANGELOG.md](CHANGELOG.md) for changes in development.
+The latest Windows release is **1.9.12**. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 The Windows application is developed separately from [Rasklad for macOS](https://github.com/DK-custom/Rasklad-MacOS). Releases and platform-specific shortcuts are independent.
 
@@ -24,7 +24,7 @@ The Windows application is developed separately from [Rasklad for macOS](https:/
 - **Copilot or Pause/Break:** convert selected text, manually convert a word, or undo the last correction. Repeated presses switch the same word or selection back and forth, including immediately after a space. The clipboard is not used.
 - **Configurable correction key:** under **Keys → Correction key**, choose Copilot / Break (default), Left/Right Alt or Left/Right Ctrl. Copilot remains an independent option. Alt/Ctrl trigger correction only on a standalone tap and release; chords retain their usual behavior.
 - **Fn layout switching:** a single Fn press switches RU ↔ EN directly when those are the only two loaded layouts. Other configurations use the Windows input switcher (Win+Space), preserving its input-method order. Existing text and selection remain unchanged, including when no text field has focus. Requires a compatible keyboard that reports a supported standalone Fn event (`VK=255`, extended scan code `E0 63` as observed on ThinkPad or `E0 78` as reported on Maibenben). Fn combinations keep their original functions.
-- **Fn learning in 1.9.12 (in development):** tap Fn three times and select **Save Fn**. Rasklad learns its separate `VK=FF` keyboard event for this computer. If no Fn event appears, right Shift or right Ctrl can confirm that the check is receiving input. If Fn was already enabled in an older version, turn it off and back on once.
+- **Fn learning:** tap Fn three times and select **Save Fn**. Rasklad learns its separate `VK=FF` keyboard event for this computer. If no Fn event appears, right Shift or right Ctrl can confirm that the check is receiving input. If Fn was already enabled in an older version, turn it off and back on once.
 - **Punctuation spacing:** `word ,` → `word,`. Copilot restores the removed space once. Double spaces, opening brackets and dashes are preserved.
 - **Code and password protection:** recognized password fields, excluded applications, terminals, code editors and Markdown code are skipped.
 - **Personal dictionary and application exceptions.** The **Accept spelling** submenu offers the original word, the other layout and Windows spelling suggestions; select a spelling to add it, or select a checked spelling to remove it. Repeated undo/redo of the same correction does not train the dictionary.
