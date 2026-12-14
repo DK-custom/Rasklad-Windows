@@ -1,4 +1,4 @@
-# Unreleased — Windows 1.9.16
+# Rasklad 1.9.16 — Windows x64
 
 - Record aggregate keyboard-hook timings, without key codes or typed text, and add a tray command to restore the keyboard hook without restarting Rasklad.
 
@@ -7,6 +7,8 @@
 - Keep Windows dead-key state intact when inspecting or converting keystrokes. Verify acute accents and diaereses on US-International.
 
 - A manual update check opens a confirmation dialog with the installed and available versions. Install directly from the dialog or cancel. Background checks still only update the tray badge.
+
+- Run Windows regression checks in GitHub Actions before uploading build artifacts.
 
 # Rasklad 1.9.12 — Windows x64
 
