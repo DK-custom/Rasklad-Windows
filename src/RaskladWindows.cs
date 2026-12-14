@@ -3057,6 +3057,7 @@ namespace RaskladWindows {
             try {
                 if (args.Length == 3 && args[0] == "--apply-update") return AppUpdater.Apply(args[1], args[2]);
                 if (args.Length == 1 && args[0] == "--update-test") return UpdateChecks.Run();
+                if (args.Length == 1 && args[0] == "--update-dialog-test") return UpdateChecks.Dialog();
                 if (args.Length == 1 && args[0] == "--update-network-test") return UpdateChecks.Network();
                 if (args.Length == 1 && args[0] == "--short-phrase-test") return CorrectionKeyChecks.Run(false, false, true);
                 if (args.Length == 1 && args[0] == "--abbreviation-test") return CorrectionKeyChecks.Run(false, false, false, true);

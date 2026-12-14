@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -9,10 +11,99 @@ namespace RaskladWindows {
     static class UpdateChecks {
         private static void Check(bool ok, string name) { if (!ok) throw new Exception(name); Console.WriteLine(name + " PASS"); }
         private static bool Rejects(Action action) { try { action(); return false; } catch (Exception) { return true; } }
+        private static void CheckManualFlow() {
+            var release = new AppUpdater.Release { Version = new Version(99, 1, 0, 0) };
+            int checks = 0, prompts = 0, installs = 0, messages = 0, saves = 0;
+            bool approve = false;
+            AppUpdater active = null;
+            using (var menu = new TrayMenu())
+            using (var updater = new AppUpdater(menu, delegate { }, delegate { saves++; },
+                () => { checks++; return Task.FromResult(release); },
+                found => {
+                    Check(Object.ReferenceEquals(found, release), "dialog offers the exact release from the check");
+                    prompts++;
+                    active.Check(false).GetAwaiter().GetResult(); // A timer tick during confirmation cannot replace the offer.
+                    return approve;
+                },
+                found => { if (Object.ReferenceEquals(found, release)) installs++; return Task.FromResult(0); },
+                message => { messages++; })) {
+                active = updater;
+                string badge = null;
+                updater.AvailabilityChanged = version => badge = version;
+                updater.Check(true).GetAwaiter().GetResult();
+                Check(checks == 1 && prompts == 1 && installs == 0 && messages == 0 && saves == 1 && badge == "99.1.0",
+                    "manual check offers install immediately; cancel avoids download and keeps the badge");
+                approve = true;
+                updater.Check(true).GetAwaiter().GetResult();
+                Check(checks == 1 && prompts == 2 && installs == 1 && saves == 1, "cached offer installs only with confirmation and without checking again");
+            }
+            checks = prompts = installs = messages = 0;
+            using (var menu = new TrayMenu())
+            using (var updater = new AppUpdater(menu, delegate { }, delegate { }, () => { checks++; return Task.FromResult(release); },
+                found => { prompts++; return true; }, found => { installs++; return Task.FromResult(0); }, message => { messages++; })) {
+                updater.Check(false).GetAwaiter().GetResult();
+                Check(checks == 1 && prompts == 0 && installs == 0 && messages == 0, "background update check stays silent");
+            }
+            checks = prompts = installs = 0;
+            using (var menu = new TrayMenu())
+            using (var updater = new AppUpdater(menu, delegate { }, delegate { }, () => { checks++; return Task.FromResult(release); },
+                found => { prompts++; return Object.ReferenceEquals(found, release); },
+                found => { if (Object.ReferenceEquals(found, release)) installs++; return Task.FromResult(0); }, message => { throw new Exception(message); })) {
+                updater.Check(true).GetAwaiter().GetResult();
+                Check(checks == 1 && prompts == 1 && installs == 1, "one manual check can directly install a newly found update");
+            }
+            foreach (bool failed in new[] { false, true }) {
+                string notice = null;
+                using (var menu = new TrayMenu())
+                using (var updater = new AppUpdater(menu, delegate { }, delegate { }, () => {
+                    if (failed) throw new IOException("fixture network failure");
+                    return Task.FromResult(new AppUpdater.Release { Version = new Version(AppBranding.Version) });
+                }, found => { throw new Exception("must not ask to install"); },
+                    found => { throw new Exception("must not install"); }, message => { notice = message; })) {
+                    updater.Check(true).GetAwaiter().GetResult();
+                    string expected = failed ? UiText.Get("Не удалось проверить обновления. Попробуйте позже.", "Could not check for updates. Try again later.") :
+                        UiText.Get("Установлена последняя версия.", "You have the latest version.");
+                    Check(notice == expected, failed ? "failed check reports error" : "current version requires no confirmation");
+                }
+            }
+        }
+
+        internal static int Dialog() {
+            Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+            try {
+                foreach (bool dark in new[] { false, true }) {
+                    using (Form dialog = AppUpdater.CreateConfirmation("1.9.12", "1.9.13", dark)) {
+                        var install = (Button)dialog.Controls.Find("InstallUpdate", true)[0];
+                        var cancel = (Button)dialog.Controls.Find("CancelUpdate", true)[0];
+                        Check(install is TrayDialogButton && cancel is TrayDialogButton && dialog.CancelButton == cancel,
+                            "update confirmation uses shared buttons and Esc cancels");
+                        dialog.Shown += delegate {
+                            dialog.BeginInvoke((Action)delegate {
+                                using (var frame = new Bitmap(dialog.Width, dialog.Height)) {
+                                    dialog.DrawToBitmap(frame, new Rectangle(Point.Empty, frame.Size));
+                                    Point origin = dialog.PointToScreen(Point.Empty);
+                                    origin.Offset(-dialog.Left, -dialog.Top);
+                                    using (var client = frame.Clone(new Rectangle(origin, dialog.ClientSize), frame.PixelFormat))
+                                        client.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "update-dialog-" + (dark ? "dark" : "light") + ".png"));
+                                }
+                                if (dark) cancel.PerformClick(); else install.PerformClick();
+                            });
+                        };
+                        Check(dialog.ShowDialog() == (dark ? DialogResult.Cancel : DialogResult.OK), dark ? "Cancel rejects update" : "Install confirms update");
+                    }
+                }
+                using (Form closing = AppUpdater.CreateConfirmation("1.9.12", "1.9.13")) {
+                    closing.Shown += delegate { closing.BeginInvoke((Action)closing.Close); };
+                    Check(closing.ShowDialog() == DialogResult.Cancel, "closing dialog cancels update");
+                }
+                return 0;
+            } catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
         internal static int Run() {
             string work = Path.Combine(Path.GetTempPath(), "Rasklad-update-check-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
             try {
+                CheckManualFlow();
                 string filename = "Rasklad-1.2.3-windows-x64-portable.zip";
                 Func<string, string> json = delegate(string url) {
                     return new JavaScriptSerializer().Serialize(new { tag_name = "v1.2.3", assets = new[] { new { name = filename, browser_download_url = url } } });

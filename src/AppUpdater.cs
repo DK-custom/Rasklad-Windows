@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -18,6 +19,10 @@ namespace RaskladWindows {
         private readonly Timer timer = new Timer { Interval = 10000 };
         private readonly ToolStripMenuItem checkItem, automaticItem;
         private readonly Action exit, save;
+        private readonly Func<Task<Release>> findLatest;
+        private readonly Func<Release, bool> confirm;
+        private readonly Func<Release, Task> install;
+        private readonly Action<string> notify;
         private bool busy, disposed;
         private DateTime lastCheck = DateTime.MinValue;
         private Release available;
@@ -29,11 +34,16 @@ namespace RaskladWindows {
         }
         internal DateTime LastCheck { get { return lastCheck; } set { lastCheck = value; } }
 
-        internal AppUpdater(TrayMenu menu, Action exit, Action save) {
+        internal AppUpdater(TrayMenu menu, Action exit, Action save, Func<Task<Release>> findLatest = null,
+            Func<Release, bool> confirm = null, Func<Release, Task> install = null, Action<string> notify = null) {
             this.exit = exit; this.save = save;
+            this.findLatest = findLatest ?? FetchLatest;
+            this.confirm = confirm ?? ConfirmInstall;
+            this.install = install ?? Install;
+            this.notify = notify ?? (message => MessageBox.Show(message, AppBranding.Name));
             menu.AddHeader(UiText.Get("Обновления", "Updates"));
             checkItem = new ToolStripMenuItem();
-            checkItem.Click += async delegate { if (available == null) await Check(true); else await Install(); };
+            checkItem.Click += async delegate { await Check(true); };
             automaticItem = new ToolStripMenuItem(UiText.Get("Проверять автоматически", "Check automatically"));
             automaticItem.Click += delegate { Automatic = !Automatic; Refresh(); save(); };
             menu.Items.Add(checkItem); menu.Items.Add(automaticItem);
@@ -120,25 +130,68 @@ namespace RaskladWindows {
                 }
             }
         }
-        private async Task Check(bool showResult) {
-            if (busy || disposed) return;
-            busy = true; Refresh();
+        private static async Task<Release> FetchLatest() {
             string temp = Path.Combine(Path.GetTempPath(), "Rasklad-release-" + Guid.NewGuid().ToString("N") + ".json");
             try {
                 await Fetch(new Uri("https://api.github.com/repos/DK-custom/Rasklad-Windows/releases/latest"), temp, 1024 * 1024);
                 Release release = Parse(File.ReadAllText(temp, Encoding.UTF8));
                 if (release == null) throw new IOException("No compatible release");
+                return release;
+            } finally { try { File.Delete(temp); } catch (IOException) { } }
+        }
+        internal async Task Check(bool manual) {
+            if (busy || disposed) return;
+            busy = true; Refresh();
+            try {
+                if ((!manual || available == null) && !await RefreshRelease(manual)) return;
+                if (!manual || disposed) return;
+                Release found = available;
+                if (found == null) {
+                    notify(UiText.Get("Установлена последняя версия.", "You have the latest version."));
+                } else if (confirm(found) && !disposed) {
+                    await install(found);
+                }
+            } finally { busy = false; Refresh(); }
+        }
+
+        private async Task<bool> RefreshRelease(bool manual) {
+            try {
+                Release release = await findLatest();
                 available = Newer(release.Version, new Version(AppBranding.Version)) ? release : null;
-                if (showResult && !disposed) MessageBox.Show(available == null ?
-                    UiText.Get("Установлена последняя версия.", "You have the latest version.") :
-                    UiText.Get("Доступна версия ", "Version available: ") + available.Version.ToString(3), AppBranding.Name);
+                return true;
             } catch (Exception) {
                 DiagnosticLog.Write("update.check_failed");
-                if (showResult && !disposed) MessageBox.Show(UiText.Get("Не удалось проверить обновления. Попробуйте позже.", "Could not check for updates. Try again later."), AppBranding.Name);
+                if (manual && !disposed) notify(UiText.Get("Не удалось проверить обновления. Попробуйте позже.", "Could not check for updates. Try again later."));
+                return false;
             } finally {
-                try { File.Delete(temp); } catch (IOException) { }
-                lastCheck = DateTime.UtcNow; if (!disposed) save(); busy = false; Refresh();
+                lastCheck = DateTime.UtcNow; if (!disposed) save();
             }
+        }
+
+        private static bool ConfirmInstall(Release release) {
+            using (Form dialog = CreateConfirmation(AppBranding.Version, release.Version.ToString(3)))
+                return dialog.ShowDialog() == DialogResult.OK;
+        }
+
+        internal static Form CreateConfirmation(string current, string next, bool? dark = null) {
+            var palette = new UiPalette(dark ?? HintTheme.IsDark());
+            var font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10F);
+            var dialog = new Form { Text = UiText.Get("Rasklad — обновление", "Rasklad — update"), Icon = AppBranding.WindowIcon,
+                StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+                MinimizeBox = false, AutoScaleMode = AutoScaleMode.Font, Font = font, ClientSize = new Size(490, 164),
+                Padding = new Padding(20, 16, 20, 16), BackColor = palette.Back, ForeColor = palette.Fore };
+            dialog.Disposed += delegate { font.Dispose(); };
+            var versions = new Label { Dock = DockStyle.Fill, Text = String.Format(UiText.Get(
+                "Доступна версия {0}. Сейчас установлена {1}.\r\n\r\nУстановить обновление?",
+                "Version {0} is available. Version {1} is installed.\r\n\r\nInstall the update?"), next, current) };
+            var install = new TrayDialogButton(UiText.Get("Установить", "Install"), palette) { Name = "InstallUpdate", DialogResult = DialogResult.OK };
+            var cancel = new TrayDialogButton(UiText.Get("Отмена", "Cancel"), palette) { Name = "CancelUpdate", DialogResult = DialogResult.Cancel };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+            buttons.Controls.Add(install); buttons.Controls.Add(cancel);
+            dialog.Controls.Add(versions); dialog.Controls.Add(buttons);
+            dialog.CancelButton = cancel;
+            dialog.ActiveControl = cancel;
+            return dialog;
         }
         internal static void ExtractExecutable(string archive, string destination) {
             using (ZipArchive zip = ZipFile.OpenRead(archive)) {
@@ -161,16 +214,15 @@ namespace RaskladWindows {
                 }
             }
         }
-        private async Task Install() {
-            if (busy || disposed || available == null) return;
-            busy = true; Refresh(); string work = null; bool handedOff = false;
+        private async Task Install(Release release) {
+            string work = null; bool handedOff = false;
             try {
                 string target = Application.ExecutablePath;
                 work = Path.Combine(Path.GetDirectoryName(target), ".Rasklad-update-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(work);
                 string zip = Path.Combine(work, "update.zip"), exe = Path.Combine(work, "Rasklad.exe");
-                await Fetch(available.Download, zip, 64 * 1024 * 1024);
-                await Task.Run(delegate { ExtractExecutable(zip, exe); ValidateExecutable(exe, target, available.Version); });
+                await Fetch(release.Download, zip, 64 * 1024 * 1024);
+                await Task.Run(delegate { ExtractExecutable(zip, exe); ValidateExecutable(exe, target, release.Version); });
                 if (disposed) return;
                 Process.Start(new ProcessStartInfo(exe, "--apply-update " + Process.GetCurrentProcess().Id + " \"" + target + "\"") {
                     UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
@@ -181,7 +233,6 @@ namespace RaskladWindows {
                     "Update not installed. Check your connection, folder permissions and release signature."), AppBranding.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
             } finally {
                 if (!handedOff && work != null) { try { Directory.Delete(work, true); } catch (IOException) { } }
-                busy = false; Refresh();
             }
         }
         internal static void ValidateExecutable(string candidate, string current, Version expected) {

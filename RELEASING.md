@@ -27,6 +27,7 @@
    .\build\Rasklad.exe --december-parity-test
    .\build\Rasklad.exe --manual-learning-test
    .\build\Rasklad.exe --update-test
+   .\build\Rasklad.exe --update-dialog-test
    .\build\Rasklad.exe --update-network-test
    .\build\Rasklad.exe --fn-test
    .\build\Rasklad.exe --fn-stress-test

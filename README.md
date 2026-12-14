@@ -36,7 +36,7 @@ The Windows application is developed separately from [Rasklad for macOS](https:/
 
 Typed text is not sent anywhere or written to the diagnostic log. Rasklad does not add spelling underlines to arbitrary applications; existing underlines belong to the editor itself.
 
-With automatic update checks enabled, Rasklad contacts GitHub once a day. An upward arrow on the tray icon and a version tooltip indicate an available update. Turn checking off under **Updates → Check automatically**. Downloading a release happens only when you choose **Update to…**.
+With automatic update checks enabled, Rasklad contacts GitHub once a day. An upward arrow on the tray icon and a version tooltip indicate an available update. Turn checking off under **Updates → Check automatically**. In 1.9.13, downloading a release requires choosing **Install** in the confirmation dialog.
 
 ## Requirements
 
@@ -56,7 +56,7 @@ Close Punto Switcher or other keyboard conversion utilities before using Rasklad
 
 ### Updates and uninstalling
 
-Use **Updates → Check for updates…**, then **Update to…**. The signed portable release replaces only the EXE, saves the previous EXE as `Rasklad.exe.update-backup` and restarts the application. Unsigned CI packages and releases signed by another certificate are rejected. Unsigned running builds cannot use this update path.
+In 1.9.13, use **Updates → Check for updates…** and choose **Install** in the same dialog if a new version is found. The signed portable release replaces only the EXE, saves the previous EXE as `Rasklad.exe.update-backup` and restarts the application. Unsigned CI packages and releases signed by another certificate are rejected. Unsigned running builds cannot use this update path.
 
 For a manual installer update, exit Rasklad first. The installer keeps settings and personal dictionary files during upgrades and uninstalling. An older copy in a custom folder is not migrated automatically.
 
