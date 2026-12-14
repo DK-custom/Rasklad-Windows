@@ -99,7 +99,7 @@ namespace RaskladWindows {
                 return 0;
             } catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
-        internal static int Run() {
+        internal static int Run(bool checkSignatures = true) {
             string work = Path.Combine(Path.GetTempPath(), "Rasklad-update-check-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
             try {
@@ -139,6 +139,10 @@ namespace RaskladWindows {
                 File.WriteAllText(staged, "bad-launch");
                 Check(Rejects(delegate { AppUpdater.ReplaceAndLaunch(staged, target, delegate { throw new IOException("fixture launch error"); }); }) &&
                     File.ReadAllText(target) == "new", "failed launch rolls back");
+                if (!checkSignatures) {
+                    Console.WriteLine("Update flow, metadata, archive and rollback checks PASS");
+                    return 0;
+                }
                 string self = Application.ExecutablePath, tampered = Path.Combine(work, "tampered.exe");
                 Version version = new Version(FileVersionInfo.GetVersionInfo(self).FileVersion);
                 AppUpdater.ValidateExecutable(self, self, version);

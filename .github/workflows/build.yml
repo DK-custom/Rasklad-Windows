@@ -37,6 +37,16 @@ jobs:
         run: |
           .\build-release.ps1 -IsccPath (Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe')
 
+      - name: Run Windows regression tests
+        timeout-minutes: 2
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $check = Start-Process -FilePath .\build\Rasklad.exe -ArgumentList '--ci-test' -WindowStyle Hidden -Wait -PassThru `
+            -RedirectStandardOutput .\build\ci-test.out -RedirectStandardError .\build\ci-test.err
+          Get-Content -LiteralPath .\build\ci-test.out, .\build\ci-test.err
+          if ($check.ExitCode -ne 0) { throw "Windows regression tests failed (exit $($check.ExitCode))" }
+
       - uses: actions/upload-artifact@v7
         with:
           name: Rasklad-Windows-packages

@@ -3102,9 +3102,9 @@ namespace RaskladWindows {
             timer.Dispose(); form.Dispose(); return result;
         }
 
-        private static int SelfTest() {
+        private static int SelfTest(bool useDesktopAndDictionaries = true) {
             TestMode = true;
-            try { RuntimeChecks.Run(); }
+            try { RuntimeChecks.Run(useDesktopAndDictionaries); }
             catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
             ITDictionaryTests.Run();
             if (!TrayApp.CustomWordsRoundTripForTest()) return 1;
@@ -3135,6 +3135,7 @@ namespace RaskladWindows {
                     return 1;
                 }
             }
+            if (!useDesktopAndDictionaries) return 0;
             using (WindowsSpeller speller = new WindowsSpeller()) {
                 string[] compoundWords = { "кто-нибуть", "well-knwon", "don'tt", "don’tt", "'don'tt'" };
                 string[] compoundExpected = { "кто-нибудь", "well-known", "don't", "don’t", "'don't'" };
@@ -3166,7 +3167,16 @@ namespace RaskladWindows {
             }
         }
 
+        private static int CiTest() {
+            try {
+                if (SelfTest(false) != 0) return 1;
+                Console.WriteLine("Runtime, correction rules and bundled dictionary checks PASS");
+                return UpdateChecks.Run(checkSignatures: false);
+            } catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+
         [STAThread] static int Main(string[] args) {
+            if (args.Length == 1 && args[0] == "--ci-test") return CiTest();
             try {
                 if (args.Length == 3 && args[0] == "--apply-update") return AppUpdater.Apply(args[1], args[2]);
                 if (args.Length == 1 && args[0] == "--update-test") return UpdateChecks.Run();

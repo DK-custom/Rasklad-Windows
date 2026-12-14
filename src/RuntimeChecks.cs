@@ -4,7 +4,7 @@ using System.Drawing;
 
 namespace RaskladWindows {
     static class RuntimeChecks {
-        internal static void Run() {
+        internal static void Run(bool checkUiAutomation) {
             ManualLearning.Check();
             var timing = new HookTiming();
             timing.Record(Stopwatch.Frequency / 100);
@@ -79,7 +79,7 @@ namespace RaskladWindows {
             for (int i = 0; i < compoundInput.Length; i++)
                 if (TrayApp.TypoCorrection(compoundInput[i], compoundSuggestion[i]) != compoundExpected[i])
                     throw new Exception("Compound spelling/punctuation regression " + i);
-            CodeCaret.CheckInterop();
+            if (checkUiAutomation) CodeCaret.CheckInterop();
             if (!CodeCaret.CodeRoleForTest("code") || CodeCaret.CodeRoleForTest("textbox") || CodeCaret.CodeRoleForTest("code-editor"))
                 throw new Exception("Code semantic role recognition failed");
             if (TrayApp.InsideMarkdownCodeForTest("`ghbdtn rfr ltkf ghbdtn", "`ghbdtn rfr ltkf` ghbdtn "))
