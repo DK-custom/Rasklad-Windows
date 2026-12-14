@@ -1,4 +1,6 @@
-# Unreleased — Windows 1.9.15
+# Unreleased — Windows 1.9.16
+
+- Record aggregate keyboard-hook timings, without key codes or typed text, and add a tray command to restore the keyboard hook without restarting Rasklad.
 
 - Keep delayed input tied to the original field and caret revision. New input goes directly to a newly focused field, without replaying old keys there. In an unchanged native text field, restore a delayed space or punctuation at its original position after a click and preserve the new caret or selection.
 

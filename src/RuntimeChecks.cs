@@ -6,6 +6,12 @@ namespace RaskladWindows {
     static class RuntimeChecks {
         internal static void Run() {
             ManualLearning.Check();
+            var timing = new HookTiming();
+            timing.Record(Stopwatch.Frequency / 100);
+            timing.Record(Stopwatch.Frequency / 10);
+            HookTimingSample sample = timing.Take();
+            if (sample.Events != 2 || sample.Slow != 1 || sample.MaxMilliseconds < 99 || sample.MaxMilliseconds > 101 || timing.Take().Events != 0)
+                throw new Exception("Keyboard callback timing must aggregate and reset without carrying older samples");
             string[] protectedForms = { "кейсы", "пайплайны", "tokens", "boxes", "коммиты", "промпты", "эмбединги" };
             string[] unsafeSuggestions = { "кексы", "пайплайна", "token", "box", "кометы", "промыты", "эмбеддинг" };
             for (int i = 0; i < protectedForms.Length; i++)

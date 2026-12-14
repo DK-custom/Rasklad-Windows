@@ -36,6 +36,8 @@ The Windows application is developed separately from [Rasklad for macOS](https:/
 
 Typed text is not sent anywhere or written to the diagnostic log. Rasklad does not add spelling underlines to arbitrary applications; existing underlines belong to the editor itself.
 
+In 1.9.16, **Diagnostic log** can include counts and the slowest keyboard callback time, without text or key codes. If Rasklad stops responding to keys, use **Restore keyboard handling** in the tray menu.
+
 With automatic update checks enabled, Rasklad contacts GitHub once a day. An upward arrow on the tray icon and a version tooltip indicate an available update. Turn checking off under **Updates → Check automatically**. In 1.9.13, downloading a release requires choosing **Install** in the confirmation dialog.
 
 ## Requirements

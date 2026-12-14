@@ -25,6 +25,22 @@ namespace RaskladWindows {
         }
         private static int Language(Form form) { return unchecked((ushort)Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(form.Handle, IntPtr.Zero)).ToInt64()); }
         private static void Check(bool value, string name) { Console.WriteLine(name + ": " + value); if (!value) throw new Exception(name); }
+        private static async Task CheckHookRecovery(TrayApp app, Form form) {
+            FieldInfo field = typeof(TrayApp).GetField("keyboardHook", BindingFlags.Instance | BindingFlags.NonPublic);
+            var hook = (IntPtr)field.GetValue(app);
+            Check(hook != IntPtr.Zero && Native.UnhookWindowsHookEx(hook), "fixture simulates Windows removing its keyboard hook");
+            ((ToolStripMenuItem)app.MenuForTest.Items["RestartKeyboardHook"]).PerformClick();
+            Check(Native.GetForegroundWindow() == form.Handle, "hook recovery fixture has focus");
+            Native.Input down = new Native.Input { type = 1 };
+            down.data.key.vk = 0xA1; down.data.key.scan = 0x36;
+            Native.Input up = down; up.data.key.flags = Native.KEYEVENTF_KEYUP;
+            Native.Input[] sample = { down, up };
+            Check(Native.SendInput((uint)sample.Length, sample, Marshal.SizeOf(typeof(Native.Input))) == sample.Length, "control key delivered to restored hook");
+            await Task.Delay(150);
+            HookTimingSample timing = app.KeyboardTimingForTest;
+            Check(timing.Events >= 2, "restored hook receives events and records timing");
+            Console.WriteLine("Restored callback fixture: events=" + timing.Events + " slow50ms=" + timing.Slow + " max_ms=" + timing.MaxMilliseconds);
+        }
         private static void CheckProbePersistence() {
             string testKey = @"Software\Rasklad\FnProbeTest-" + Guid.NewGuid().ToString("N");
             try {
@@ -150,6 +166,7 @@ namespace RaskladWindows {
                         Event(app, 255, 0x6A, false); Event(app, 255, 0x6A, true); await Task.Delay(350);
                         Check(Language(form) != before, "newly learned Fn code switches the layout");
                         CheckProbePersistence();
+                        await CheckHookRecovery(app, form);
                     } catch (Exception ex) { Console.Error.WriteLine(ex); result = 1; }
                     finally { form.Close(); app.ExitThread(); }
                 };

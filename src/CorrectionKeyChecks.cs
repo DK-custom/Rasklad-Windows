@@ -84,6 +84,9 @@ namespace RaskladWindows {
                 if (punctuation) Check(box.Text == "word ," && box.SelectionStart == 0,
                     "recover the original punctuation without autocorrecting at the relocated caret");
             }
+            HookTimingSample timing = app.KeyboardTimingForTest;
+            Check(timing.Events > 0, "typing scenarios recorded keyboard timings");
+            Console.WriteLine("Typing fixture timing: events=" + timing.Events + " slow50ms=" + timing.Slow + " max_ms=" + timing.MaxMilliseconds);
         }
 
         internal static int Run(bool typoOnly = false, bool compoundOnly = false, bool shortOnly = false, bool abbreviationOnly = false, bool parityOnly = false, bool decemberOnly = false, bool learningOnly = false, bool inputQueueOnly = false) {

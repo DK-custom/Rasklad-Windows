@@ -7,6 +7,34 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace RaskladWindows {
+    struct HookTimingSample {
+        internal int Events, Slow, MaxMilliseconds;
+    }
+
+    // The keyboard hook and the diagnostic timer run on the same UI thread.
+    sealed class HookTiming {
+        private static readonly long slowTicks = (Stopwatch.Frequency + 19) / 20; // 50 ms diagnostic threshold.
+        private int events, slow;
+        private long worst;
+
+        internal void Record(long ticks) {
+            events++;
+            if (ticks >= slowTicks) slow++;
+            if (ticks > worst) worst = ticks;
+        }
+
+        internal HookTimingSample Snapshot() {
+            return new HookTimingSample { Events = events, Slow = slow,
+                MaxMilliseconds = (int)Math.Ceiling(worst * 1000.0 / Stopwatch.Frequency) };
+        }
+
+        internal HookTimingSample Take() {
+            HookTimingSample snapshot = Snapshot();
+            events = slow = 0; worst = 0;
+            return snapshot;
+        }
+    }
+
     // Only successful undo operations are observed. Counts deliberately last for this session.
     sealed class UndoLearning {
         private readonly HashSet<string> once = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -26,8 +54,18 @@ namespace RaskladWindows {
         private static readonly object fileGate = new object();
         private static readonly Dictionary<string, DateTime> last = new Dictionary<string, DateTime>();
         internal static void Write(string reason) {
+            WriteEntry(reason, reason);
+        }
+
+        internal static void WriteHookTiming(HookTimingSample sample) {
+            string entry = String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "keyboard.timing events={0} slow50ms={1} max_ms={2}", sample.Events, sample.Slow, sample.MaxMilliseconds);
+            WriteEntry("keyboard.timing", entry);
+        }
+
+        private static void WriteEntry(string reason, string entry) {
             if (Program.TestMode) return;
-            // Callers pass fixed reason codes only; never text, selection, window titles or clipboard data.
+            // Only fixed reason codes and numeric timing counters. Never text or key codes.
             lock (gate) {
                 DateTime now = DateTime.UtcNow, previous;
                 if (last.TryGetValue(reason, out previous) && (now - previous).TotalSeconds < 10) return;
@@ -40,7 +78,7 @@ namespace RaskladWindows {
                             File.Copy(PathName, PathName + ".previous", true);
                             File.WriteAllText(PathName, "");
                         }
-                        File.AppendAllText(PathName, DateTime.UtcNow.ToString("o") + " " + reason + Environment.NewLine);
+                        File.AppendAllText(PathName, DateTime.UtcNow.ToString("o") + " " + entry + Environment.NewLine);
                     }
                 } catch (IOException) { } catch (UnauthorizedAccessException) { }
             });

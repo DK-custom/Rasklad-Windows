@@ -484,6 +484,8 @@ namespace RaskladWindows {
             Program.TestMode ? Path.Combine(Path.GetTempPath(), "Rasklad-menu-test-" + Guid.NewGuid().ToString("N") + ".lnk") :
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Rasklad.lnk"), Application.ExecutablePath);
         private readonly Native.HookProc keyboardCallback, mouseCallback;
+        private readonly HookTiming keyboardTiming = new HookTiming();
+        private readonly Timer keyboardTimingTimer = new Timer { Interval = 60000 };
         private readonly Control dispatcher;
         private readonly List<KeyStroke> word = new List<KeyStroke>();
         private readonly StringBuilder recentTyped = new StringBuilder();
@@ -646,10 +648,14 @@ namespace RaskladWindows {
             menu.Opening += delegate { RefreshStartupItem(); };
             menu.Items.Add(new ToolStripMenuItem(UiText.Get("Журнал диагностики", "Diagnostic log"), null, delegate {
                 try {
+                    ReportKeyboardTiming(true);
                     if (!File.Exists(DiagnosticLog.PathName)) File.WriteAllText(DiagnosticLog.PathName, "");
                     Process.Start("notepad.exe", "\"" + DiagnosticLog.PathName + "\"");
                 } catch (Exception) { tray.Text = UiText.Get("Не удалось открыть журнал диагностики", "Could not open the diagnostic log"); }
             }));
+            menu.Items.Add(new ToolStripMenuItem(UiText.Get("Восстановить обработчик клавиатуры", "Restore keyboard handling"), null, delegate {
+                RestartKeyboardHook();
+            }) { Name = "RestartKeyboardHook" });
             updater = new AppUpdater(menu, delegate { ExitThread(); }, SaveSettings);
             updater.Automatic = automaticUpdates; updater.LastCheck = lastUpdateCheck;
             menu.Items.Add(new ToolStripMenuItem(AppBranding.Name + " " + AppBranding.Version) { Enabled = false });
@@ -673,8 +679,45 @@ namespace RaskladWindows {
             mouseHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, mouseCallback, module, 0);
             if (keyboardHook == IntPtr.Zero || mouseHook == IntPtr.Zero)
                 throw new InvalidOperationException(UiText.Get("Не удалось установить системный обработчик клавиатуры и мыши.", "Could not install the keyboard and mouse hooks."));
+            keyboardTimingTimer.Tick += delegate { ReportKeyboardTiming(false); };
+            if (!Program.TestMode) keyboardTimingTimer.Start();
             DiagnosticLog.Write("runtime.started");
             updater.Start();
+        }
+
+        private void ReportKeyboardTiming(bool requested) {
+            HookTimingSample sample = keyboardTiming.Take();
+            if (requested || sample.Slow > 0) DiagnosticLog.WriteHookTiming(sample);
+        }
+
+        internal HookTimingSample KeyboardTimingForTest { get { return keyboardTiming.Snapshot(); } }
+
+        private void RestartKeyboardHook() {
+            if (pending != null || undoPending) {
+                tray.Text = UiText.Get("Rasklad — завершите правку и повторите", "Rasklad — finish the correction and retry");
+                return;
+            }
+            IntPtr replacement = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, keyboardCallback, Native.GetModuleHandle(null), 0);
+            if (replacement != IntPtr.Zero) {
+                // Windows can remove a timed-out hook without clearing the application's handle.
+                const int invalidHookHandle = 1404;
+                if (keyboardHook == IntPtr.Zero || keyboardHook == replacement || Native.UnhookWindowsHookEx(keyboardHook) ||
+                    Marshal.GetLastWin32Error() == invalidHookHandle) {
+                    keyboardHook = replacement;
+                    editingRevision++; modifierTapGeneration++;
+                    capsActive = (Native.GetKeyState(20) & 1) != 0;
+                    fnKeyDown = fnArmed = capsKeyDown = copilotChord = correctionKeyDown = modifierTapDown = modifierTapArmed = altGrControlCandidate = false;
+                    suppressedKeyUp = -1;
+                    ResetInputContext();
+                    ReportKeyboardTiming(false);
+                    DiagnosticLog.Write("keyboard.hook_restored");
+                    tray.Text = UiText.Get("Rasklad — обработчик восстановлен", "Rasklad — keyboard handling restored");
+                    return;
+                }
+                Native.UnhookWindowsHookEx(replacement);
+            }
+            DiagnosticLog.Write("keyboard.hook_restore_failed");
+            tray.Text = UiText.Get("Rasklad — не удалось восстановить ввод", "Rasklad — could not restore keyboard handling");
         }
 
         private static string ApplicationName(IntPtr window) {
@@ -863,7 +906,8 @@ namespace RaskladWindows {
             if (excluded) excludedApps.Add(selfAppName); else excludedApps.Remove(selfAppName);
         }
         internal void SetAutoEnabledForTest(bool enabled) { autoEnabled = enabled; }
-        internal void ResetContextForTest() {
+        internal void ResetContextForTest() { ResetInputContext(); }
+        private void ResetInputContext() {
             ResetTypingContext(); word.Clear(); recent = null; undo = null; manual = null; typedWordEdit.Clear(); pendingObservation = null; lastObservationOpen = false; suggestionPopup.Dismiss();
         }
         private void ResetPhrase() { phraseRussian = null; ambiguousPrevious.Clear(); }
@@ -2160,6 +2204,15 @@ namespace RaskladWindows {
 
         private IntPtr KeyboardHook(int code, IntPtr wParam, IntPtr lParam) {
             if (code < 0) return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+            long started = Stopwatch.GetTimestamp();
+            IntPtr handled;
+            try { handled = HandleKeyboard(wParam, lParam); }
+            finally { keyboardTiming.Record(Stopwatch.GetTimestamp() - started); }
+            // Other applications' hooks are outside Rasklad's measured processing time.
+            return handled == IntPtr.Zero ? Native.CallNextHookEx(keyboardHook, code, wParam, lParam) : handled;
+        }
+
+        private IntPtr HandleKeyboard(IntPtr wParam, IntPtr lParam) {
             Native.KbdData key = (Native.KbdData)Marshal.PtrToStructure(lParam, typeof(Native.KbdData));
             int message = wParam.ToInt32();
             int vk = (int)key.vkCode;
@@ -2173,7 +2226,7 @@ namespace RaskladWindows {
                 Native.GetForegroundWindow() == fnProbeWindow.Handle) {
                 if (externalKey && (keyDownEvent || message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP))
                     fnProbeWindow.Observe(key, keyDownEvent);
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             if (externalKey && correctionKey >= 162 && correctionKey <= 165) {
                 bool pairedAltGr = vk == 165 && keyDownEvent && altGrControlCandidate && key.time == altGrControlTime;
@@ -2219,7 +2272,7 @@ namespace RaskladWindows {
                     IntPtr window = fnWindow, focus = fnFocus;
                     if (activate) dispatcher.BeginInvoke((Action)delegate { SwitchFnLayout(window, focus); });
                 }
-                return fnEnabled ? (IntPtr)1 : Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return fnEnabled ? (IntPtr)1 : IntPtr.Zero;
             }
             if (keyDownEvent && key.extraInfo != Native.OurInputMarker) fnArmed = false;
             if (vk == 20 && key.extraInfo != Native.OurInputMarker) {
@@ -2284,7 +2337,7 @@ namespace RaskladWindows {
             }
             if ((key.flags & Native.LLKHF_INJECTED) != 0 && key.extraInfo != Native.ReplayInputMarker && key.extraInfo != CopilotPauseMarker &&
                 !(Program.TestMode && key.extraInfo == UIntPtr.Zero))
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             if ((message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP) && vk == suppressedKeyUp) {
                 suppressedKeyUp = -1; return (IntPtr)1;
             }
@@ -2306,13 +2359,13 @@ namespace RaskladWindows {
                 }
                 // A new field receives its own physical input immediately. Pass through the
                 // release of a key whose press also passed through before this operation.
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             if (message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP) {
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             if (message != Native.WM_KEYDOWN && message != Native.WM_SYSKEYDOWN)
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
 
             suggestionPopup.Dismiss();
             if (vk != Native.VK_SPACE && !IsModifierKey(vk) && vk != Native.VK_F23) pendingObservation = null;
@@ -2335,51 +2388,51 @@ namespace RaskladWindows {
             IntPtr active = Native.GetForegroundWindow();
             if (!InputAccess.Allows(active)) {
                 word.Clear(); recent = null; undo = null; ResetTypingContext();
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             if ((dictionaryWindow != null && !dictionaryWindow.IsDisposed && dictionaryWindow.ContainsFocus) ||
                 (learnedRulesWindow != null && !learnedRulesWindow.IsDisposed && learnedRulesWindow.ContainsFocus)) {
                 word.Clear(); recent = null; undo = null; ResetTypingContext();
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             if (active != foreground) { foreground = active; activeApp = ApplicationName(active); word.Clear(); recent = null; undo = null; typedWordEdit.Clear(); pendingObservation = null; lastObservationOpen = false; ResetTypingContext(); }
             if (activeApp != null && (Program.TestMode || !activeApp.Equals(selfAppName, StringComparison.OrdinalIgnoreCase))) lastApp = activeApp;
             if (activeApp != null && excludedApps.Contains(activeApp)) { word.Clear(); undo = null;
                 DiagnosticLog.Write("skip.excluded_app");
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam); }
+                return IntPtr.Zero; }
             bool modifier = IsModifierKey(vk);
             if (vk == Native.VK_SPACE && WinDown())
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             if (vk == Native.VK_BACK && typedWordEdit.Active && !typedWordEdit.Editing) {
                 InputContext beforeDelete;
                 if (TryNativeSelection(FocusedWindow(active), out beforeDelete))
                     typedWordEdit.BeforeDelete(beforeDelete.Protected ? null : beforeDelete.Learning);
             }
             if (active == IntPtr.Zero || (!modifier && vk != Native.VK_F23 && Down(vk))) {
-                word.Clear(); recent = null; ResetTypingContext(); return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                word.Clear(); recent = null; ResetTypingContext(); return IntPtr.Zero;
             }
             if (modifier || vk == Native.VK_F23)
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             uint thread = Native.GetWindowThreadProcessId(active, IntPtr.Zero);
-            if (PasswordField(thread)) { DiagnosticLog.Write("skip.password"); word.Clear(); ResetTypingContext(); return Native.CallNextHookEx(keyboardHook, code, wParam, lParam); }
+            if (PasswordField(thread)) { DiagnosticLog.Write("skip.password"); word.Clear(); ResetTypingContext(); return IntPtr.Zero; }
 
             if (vk == Native.VK_BACK) {
                 if (word.Count > 0) word.RemoveAt(word.Count - 1);
                 else ambiguousPrevious.Clear();
                 if (recentTyped.Length > 0) recentTyped.Length--;
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             if (vk == Native.VK_ESCAPE || vk == 35 || vk == 36 || vk == 37 || vk == 38 || vk == 39 || vk == 40 || vk == 45 || vk == 46) {
-                word.Clear(); typedWordEdit.Clear(); lastObservationOpen = false; ResetTypingContext(); return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                word.Clear(); typedWordEdit.Clear(); lastObservationOpen = false; ResetTypingContext(); return IntPtr.Zero;
             }
             IntPtr layout = Native.GetKeyboardLayout(thread);
             int language = unchecked((ushort)layout.ToInt64());
             if (language != 0x0409 && language != 0x0419) {
-                word.Clear(); return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                word.Clear(); return IntPtr.Zero;
             }
             byte[] state = new byte[256];
             if (!Native.GetKeyboardState(state)) {
-                word.Clear(); return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                word.Clear(); return IntPtr.Zero;
             }
             state[Native.VK_SHIFT] = (byte)((Native.GetAsyncKeyState(Native.VK_SHIFT) & 0x8000) != 0 ? 0x80 : 0);
             state[20] = (byte)(capsActive ? 1 : 0);
@@ -2404,7 +2457,7 @@ namespace RaskladWindows {
                 // A delimiter belongs to the code span, including its last word.
                 // Pass it unchanged; start tracking the next ordinary word afresh.
                 word.Clear(); recent = null; ResetPhrase();
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             bool possibleRussianLetter = language == 0x0409 &&
                 (c == '\'' || (word.Count > 0 ? c == ',' || c == ';' || c == '.' : c == ',' || c == '['));
@@ -2413,7 +2466,7 @@ namespace RaskladWindows {
                 if (word.Count >= 64) word.Clear();
                 word.Add(new KeyStroke { vk = key.vkCode, scan = key.scanCode, language = language,
                     keyboardState = state, character = c });
-                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                return IntPtr.Zero;
             }
             if ((word.Count < 2 && !(word.Count == 1 && c != '\0' &&
                 (vk == Native.VK_SPACE || IsShortLayoutWord(CaptureWord(vk, c, active)) || manualLearning.HasFollowingRule()))) || c == '\0') {
@@ -2422,7 +2475,7 @@ namespace RaskladWindows {
                 if (c != ' ') phraseRussian = null;
                 if (word.Count == 1 && c != '\0' && vk != Native.VK_RETURN && vk != Native.VK_TAB)
                     recent = CaptureWord(vk, c, active);
-                word.Clear(); return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
+                word.Clear(); return IntPtr.Zero;
             }
             PendingWord itemForProcessing = CaptureWord(vk, c, active);
             word.Clear();
@@ -2648,6 +2701,8 @@ namespace RaskladWindows {
         }
 
         protected override void ExitThreadCore() {
+            keyboardTimingTimer.Dispose();
+            ReportKeyboardTiming(false);
             if (updater != null) updater.Dispose();
             if (keyboardHook != IntPtr.Zero) Native.UnhookWindowsHookEx(keyboardHook);
             if (mouseHook != IntPtr.Zero) Native.UnhookWindowsHookEx(mouseHook);

@@ -300,7 +300,8 @@ namespace RaskladWindows {
                     app.SetUpdateAvailableForTest(false);
                     Require(app.BrandingForTest, "normal tray icon must return when no update is available");
                     Require(!(menu.Items[0] is ToolStripSeparator), "leading separator must be absent");
-                    Require(menu.Items.Count == 25 && menu.Items[24].Text == UiText.Get("Выход", "Exit"), "menu commands changed");
+                    Require(menu.Items["RestartKeyboardHook"] != null, "keyboard hook recovery command missing");
+                    Require(menu.Items.Count == 26 && menu.Items[25].Text == UiText.Get("Выход", "Exit"), "menu commands changed");
                     Require(menu.Items[14].Text == UiText.Get("Выученные правила…", "Learned rules…"), "learned rules command missing");
                     Require(menu.Items[1].Text == UiText.Get("Автопереключение раскладки", "Automatic layout switching"), "wrong UI language");
                     if (!UiText.Russian)
@@ -355,9 +356,9 @@ namespace RaskladWindows {
                         Require(menu.Items[header].Tag == TrayMenu.HeaderTag && !menu.Items[header].Enabled, "section header missing at " + header);
                         Require(header == 0 || menu.Items[header - 1] is ToolStripSeparator, "section separator missing at " + header);
                     }
-                    Require(menu.Items[23].Text == AppBranding.Name + " " + AppBranding.Version && !menu.Items[23].Enabled, "version row missing");
-                    Require(menu.Items[20].Tag == TrayMenu.HeaderTag && menu.Items[19] is ToolStripSeparator, "update section missing");
-                    ToolStripMenuItem updates = (ToolStripMenuItem)menu.Items[22];
+                    Require(menu.Items[24].Text == AppBranding.Name + " " + AppBranding.Version && !menu.Items[24].Enabled, "version row missing");
+                    Require(menu.Items[21].Tag == TrayMenu.HeaderTag && menu.Items[20] is ToolStripSeparator, "update section missing");
+                    ToolStripMenuItem updates = (ToolStripMenuItem)menu.Items[23];
                     Require(updates.Checked, "automatic update default");
                     updates.PerformClick(); Require(!updates.Checked, "automatic update disabled");
                     updates.PerformClick(); Require(updates.Checked, "automatic update enabled");
