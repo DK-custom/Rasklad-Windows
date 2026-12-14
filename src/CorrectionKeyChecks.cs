@@ -46,14 +46,54 @@ namespace RaskladWindows {
             }
             await Task.Delay(600);
         }
-        internal static int Run(bool typoOnly = false, bool compoundOnly = false, bool shortOnly = false, bool abbreviationOnly = false, bool parityOnly = false, bool decemberOnly = false, bool learningOnly = false) {
+        private static void ClickRevision(TrayApp app) {
+            typeof(TrayApp).GetMethod("MouseHook", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(app,
+                new object[] { 0, (IntPtr)Native.WM_LBUTTONDOWN, IntPtr.Zero });
+        }
+
+        private static async Task CheckDelayedInput(TrayApp app, Form form, TextBox box, TextBox other) {
+            Set(app, "autoEnabled", true); Set(app, "typoEnabled", true);
+            foreach (string scenario in new[] { "same", "other", "changed", "punctuation" }) {
+                await Focus(form, box); box.Clear(); other.Text = "fresh"; app.ResetContextForTest();
+                bool punctuation = scenario == "punctuation";
+                await TypeCodeFixture(form, punctuation ? "word " : "ghbdtn");
+                var gate = new TaskCompletionSource<bool>();
+                app.DelayedInputGateForTest = gate.Task;
+                try {
+                    Send(punctuation ? 188 : 32, punctuation ? -188 : -32);
+                    await Task.Delay(120);
+                    Check(Native.GetForegroundWindow() == form.Handle && box.Focused, "fixture owns delayed key");
+                    if (scenario == "same" || scenario == "other") { Send(88, -88); await Task.Delay(40); }
+                    ClickRevision(app);
+                    if (scenario == "other") {
+                        await Focus(form, other); other.SelectionStart = other.TextLength;
+                        Send(89, -89); await Task.Delay(120);
+                        Check(other.Text == "freshy", "typing after focus moves bypasses the old queue");
+                    } else if (scenario == "changed") {
+                        box.Text = "changed"; box.SelectionStart = 2;
+                    } else box.SelectionStart = 0;
+                } finally {
+                    app.DelayedInputGateForTest = null;
+                    gate.TrySetResult(true);
+                }
+                await Task.Delay(400);
+                if (scenario == "same") Check(box.Text == "ghbdtn " && box.SelectionStart == 0,
+                    "recover space at the original position and preserve relocated caret");
+                if (scenario == "other") Check(box.Text == "ghbdtn" && other.Text == "freshy", "old queue never reaches the new field");
+                if (scenario == "changed") Check(box.Text == "changed" && box.SelectionStart == 2, "do not restore into changed text");
+                if (punctuation) Check(box.Text == "word ," && box.SelectionStart == 0,
+                    "recover the original punctuation without autocorrecting at the relocated caret");
+            }
+        }
+
+        internal static int Run(bool typoOnly = false, bool compoundOnly = false, bool shortOnly = false, bool abbreviationOnly = false, bool parityOnly = false, bool decemberOnly = false, bool learningOnly = false, bool inputQueueOnly = false) {
             Program.TestMode = true; Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             TrayApp app = new TrayApp(); Set(app, "autoEnabled", false); Set(app, "typoEnabled", false);
             int result = 0;
             using (Form form = new Form { Text = "Rasklad correction key test", Size = new Size(500, 160) })
             using (TextBox box = new TextBox { Dock = DockStyle.Top })
             using (TextBox password = new TextBox { Dock = DockStyle.Bottom, UseSystemPasswordChar = true }) {
-                if (learningOnly) form.TopMost = true;
+                if (learningOnly || inputQueueOnly) form.TopMost = true;
                 form.Controls.Add(box); form.Controls.Add(password);
                 form.Shown += async delegate {
                     try {
@@ -64,6 +104,13 @@ namespace RaskladWindows {
                         await Task.Delay(150);
                         if (!box.Focused) await Focus(form, box);
                         Check(box.Focused, "fixture focus");
+                        if (inputQueueOnly) {
+                            using (var other = new TextBox { Dock = DockStyle.Fill }) {
+                                form.Controls.Add(other); other.BringToFront();
+                                await CheckDelayedInput(app, form, box, other);
+                            }
+                            return;
+                        }
                         if (typoOnly) {
                             InputContext typoReady = await TrayApp.GetInputContextAsync();
                             if (typoReady.Protected && typoReady.SkipReason == "skip.context_timeout") {

@@ -20,6 +20,7 @@
    .\build\Rasklad.exe --dead-key-test
    .\build\Rasklad.exe --copilot-test
    .\build\Rasklad.exe --correction-key-test
+   .\build\Rasklad.exe --input-queue-test
    .\build\Rasklad.exe --typo-ending-test
    .\build\Rasklad.exe --compound-typo-test
    .\build\Rasklad.exe --short-phrase-test

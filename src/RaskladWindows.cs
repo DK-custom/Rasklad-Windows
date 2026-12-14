@@ -488,6 +488,10 @@ namespace RaskladWindows {
         private readonly List<KeyStroke> word = new List<KeyStroke>();
         private readonly StringBuilder recentTyped = new StringBuilder();
         private readonly List<Native.Input> queuedKeys = new List<Native.Input>();
+        private readonly HashSet<int> queuedDownKeys = new HashSet<int>();
+        private IntPtr queuedWindow, queuedFocus;
+        private int queuedRevision;
+        internal Task DelayedInputGateForTest;
         private readonly HashSet<string> excludedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> customWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly ReplacementRules replacementRules = new ReplacementRules();
@@ -1057,6 +1061,65 @@ namespace RaskladWindows {
             return input;
         }
 
+        private void BeginQueuedInput(IntPtr window, IntPtr focus, int revision) {
+            queuedWindow = window; queuedFocus = focus; queuedRevision = revision;
+        }
+
+        private static bool SameInputField(IntPtr window, IntPtr focus) {
+            return window != IntPtr.Zero && focus != IntPtr.Zero &&
+                Native.GetForegroundWindow() == window && FocusedWindow(window) == focus;
+        }
+
+        private bool SameQueueDestination() {
+            return queuedRevision == editingRevision && SameInputField(queuedWindow, queuedFocus);
+        }
+
+        private void FinishQueuedInput(bool clearUndoOnEdit) {
+            List<Native.Input> replay = queuedKeys.Count == 0 ? null : new List<Native.Input>(queuedKeys);
+            queuedKeys.Clear(); queuedDownKeys.Clear(); undoPending = false;
+            if (replay == null) return;
+            if (!SameQueueDestination()) {
+                DiagnosticLog.Write("input.queue_destination_changed");
+                return;
+            }
+            foreach (Native.Input input in replay) {
+                if (!ReplayEditsInput(input)) continue;
+                recent = null;
+                if (clearUndoOnEdit) undo = null;
+            }
+            SendKeys(replay);
+        }
+
+        private LearningFrame CaptureDelimiterAnchor(IntPtr window, IntPtr focus, int revision, string preceding, char delimiter) {
+            if (Char.IsControl(delimiter) || Char.IsSurrogate(delimiter) || revision != editingRevision ||
+                !SameInputField(window, focus) || !InputAccess.Allows(window)) return null;
+            InputContext context;
+            if (!TryNativeSelection(focus, out context, 15, 8192) || context.Protected || !SameInputField(window, focus)) return null;
+            LearningFrame frame = context.Learning;
+            if (frame == null || frame.Length != 0 || frame.Start < preceding.Length ||
+                String.CompareOrdinal(frame.Text, frame.Start - preceding.Length, preceding, 0, preceding.Length) != 0) return null;
+            return frame;
+        }
+
+        private void RestoreMovedDelimiter(IntPtr window, IntPtr focus, int revision, LearningFrame anchor, char delimiter) {
+            if (anchor == null || revision == editingRevision || !SameInputField(window, focus) || !InputAccess.Allows(window)) return;
+            const int esReadOnly = 0x0800;
+            if ((Native.GetWindowLongPtr(focus, Native.GWL_STYLE).ToInt64() & esReadOnly) != 0) return;
+            InputContext context;
+            if (!TryNativeSelection(focus, out context, 15, 8192) || context.Protected) return;
+            LearningFrame current = context.Learning;
+            if (current == null || current.Field != anchor.Field || current.Text != anchor.Text || !SameInputField(window, focus)) return;
+            if (!ReplaceNativeRange(focus, anchor.Start, "", delimiter.ToString(), anchor.Text)) return;
+            int start = current.Start, end = start + current.Length;
+            // Preserve the position selected by the click, adjusting offsets for the inserted character.
+            if (start >= anchor.Start) start++;
+            if (end >= anchor.Start) end++;
+            IntPtr ignored;
+            if (SameInputField(window, focus))
+                Native.SendMessageTimeout(focus, 0xB1, (IntPtr)start, (IntPtr)end, 2, 150, out ignored);
+            DiagnosticLog.Write("input.delimiter_restored");
+        }
+
         private static bool SendKeys(List<Native.Input> keys) {
             bool sent = Native.SendInput((uint)keys.Count, keys.ToArray(), Marshal.SizeOf(typeof(Native.Input))) == keys.Count;
             if (!sent) DiagnosticLog.Write("input.send_incomplete");
@@ -1292,7 +1355,10 @@ namespace RaskladWindows {
 
         private async void ProcessPunctuation(IntPtr window, IntPtr focus, int revision, char mark, IntPtr layout) {
             bool delivered = false;
+            LearningFrame anchor = null;
             try {
+                anchor = CaptureDelimiterAnchor(window, focus, revision, " ", mark);
+                if (Program.TestMode && DelayedInputGateForTest != null) await DelayedInputGateForTest;
                 InputContext context = await GetInputContextAsync(true);
                 if (revision != editingRevision || Native.GetForegroundWindow() != window || FocusedWindow(window) != focus ||
                     !InputAccess.Allows(window)) return;
@@ -1324,15 +1390,11 @@ namespace RaskladWindows {
                 if (Program.TestMode) Console.Error.WriteLine(ex);
                 DiagnosticLog.Write("error.punctuation");
                 if (!delivered && revision == editingRevision && Native.GetForegroundWindow() == window && FocusedWindow(window) == focus)
-                    ReplaceTypedWord(0, mark.ToString(), 0, '\0');
+                    delivered = ReplaceTypedWord(0, mark.ToString(), 0, '\0');
             } finally {
+                if (!delivered) RestoreMovedDelimiter(window, focus, revision, anchor, mark);
                 word.Clear(); recent = null; ResetPhrase();
-                List<Native.Input> replay = new List<Native.Input>(queuedKeys);
-                queuedKeys.Clear(); undoPending = false;
-                if (replay.Count > 0) {
-                    foreach (Native.Input input in replay) if (ReplayEditsInput(input)) undo = null;
-                    SendKeys(replay);
-                }
+                FinishQueuedInput(true);
             }
         }
 
@@ -1341,8 +1403,11 @@ namespace RaskladWindows {
             if (item == null) return;
             bool delimiterSent = false;
             InputContext learningContext = null;
+            LearningFrame anchor = null;
             try {
                 if (item.revision != editingRevision) { DiagnosticLog.Write("skip.caret_changed"); return; }
+                anchor = CaptureDelimiterAnchor(item.foreground, item.focus, item.revision, item.original, item.delimiter);
+                if (Program.TestMode && DelayedInputGateForTest != null) await DelayedInputGateForTest;
                 InputContext context = await GetInputContextAsync();
                 if (item.revision != editingRevision) { DiagnosticLog.Write("skip.caret_changed"); return; }
                 // The first native snapshot may precede delivery of the final WM_CHAR events.
@@ -1533,19 +1598,14 @@ namespace RaskladWindows {
                 if (!delimiterSent && item.revision == editingRevision && Native.GetForegroundWindow() == item.foreground &&
                     (item.focus == IntPtr.Zero || FocusedWindow(item.foreground) == item.focus))
                     SendDelimiter(item.delimiterVk, item.delimiter);
+                else if (!delimiterSent) RestoreMovedDelimiter(item.foreground, item.focus, item.revision, anchor, item.delimiter);
                 if (!delimiterSent && item.revision == editingRevision && item.delimiterVk != Native.VK_RETURN && item.delimiterVk != Native.VK_TAB &&
                     Native.GetForegroundWindow() == item.foreground &&
                     (item.focus == IntPtr.Zero || FocusedWindow(item.foreground) == item.focus)) recent = item;
                 RememberCompletedWord(item, learningContext, delimiterSent);
-                List<Native.Input> replay = new List<Native.Input>(queuedKeys);
-                queuedKeys.Clear();
                 pending = null;
                 if (item.revision != editingRevision) ResetPhrase();
-                if (replay.Count > 0) {
-                    foreach (Native.Input input in replay)
-                        if (ReplayEditsInput(input)) { recent = null; undo = null; }
-                    SendKeys(replay);
-                }
+                FinishQueuedInput(true);
                 if (item.delimiterVk != Native.VK_SPACE) ResetPhrase();
                 if (item.delimiterVk == Native.VK_TAB) recentTyped.Clear();
             }
@@ -1652,10 +1712,7 @@ namespace RaskladWindows {
                     NotifyChange(item.original, status, false, item.fieldBounds, item.caretPoint);
                 }
             } finally {
-                List<Native.Input> replay = new List<Native.Input>(queuedKeys);
-                queuedKeys.Clear();
-                undoPending = false;
-                if (replay.Count > 0) SendKeys(replay);
+                FinishQueuedInput(false);
             }
         }
 
@@ -1804,13 +1861,7 @@ namespace RaskladWindows {
                 DiagnosticLog.Write("error.manual_correction");
                 tray.Text = UiText.Get("Ошибка переключения: ", "Layout conversion error: ") + ex.GetType().Name;
             } finally {
-                List<Native.Input> replay = new List<Native.Input>(queuedKeys);
-                queuedKeys.Clear();
-                undoPending = false;
-                if (replay.Count > 0) {
-                    foreach (Native.Input input in replay) if (ReplayEditsInput(input)) undo = null;
-                    SendKeys(replay);
-                }
+                FinishQueuedInput(true);
             }
         }
 
@@ -1834,20 +1885,20 @@ namespace RaskladWindows {
             return converted.ToString();
         }
 
-        private static string ReadNativeText(IntPtr focus) {
+        private static string ReadNativeText(IntPtr focus, uint timeout = 150, int maxLength = 1048576) {
             IntPtr length;
-            if (Native.SendMessageTimeout(focus, 0xE, IntPtr.Zero, IntPtr.Zero, 2, 150, out length) == IntPtr.Zero ||
-                length.ToInt64() < 0 || length.ToInt64() > 1048576) return null;
+            if (Native.SendMessageTimeout(focus, 0xE, IntPtr.Zero, IntPtr.Zero, 2, timeout, out length) == IntPtr.Zero ||
+                length.ToInt64() < 0 || length.ToInt64() > maxLength) return null;
             IntPtr buffer = Marshal.AllocHGlobal(((int)length + 1) * 2);
             try {
                 IntPtr count;
-                if (Native.SendMessageTimeout(focus, 0xD, (IntPtr)((int)length + 1), buffer, 2, 150, out count) == IntPtr.Zero) return null;
+                if (Native.SendMessageTimeout(focus, 0xD, (IntPtr)((int)length + 1), buffer, 2, timeout, out count) == IntPtr.Zero) return null;
                 if (count.ToInt64() < 0 || count.ToInt64() > length.ToInt64()) return null;
                 return Marshal.PtrToStringUni(buffer, (int)count);
             } finally { Marshal.FreeHGlobal(buffer); }
         }
 
-        private static bool TryNativeSelection(IntPtr focus, out InputContext context) {
+        private static bool TryNativeSelection(IntPtr focus, out InputContext context, uint timeout = 150, int maxLength = 1048576) {
             context = new InputContext();
             StringBuilder className = new StringBuilder(128);
             Native.GetClassName(focus, className, className.Capacity);
@@ -1858,9 +1909,9 @@ namespace RaskladWindows {
             IntPtr start = Marshal.AllocHGlobal(4), end = Marshal.AllocHGlobal(4);
             try {
                 IntPtr ignored;
-                if (Native.SendMessageTimeout(focus, 0xB0, start, end, 2, 150, out ignored) == IntPtr.Zero) return true;
+                if (Native.SendMessageTimeout(focus, 0xB0, start, end, 2, timeout, out ignored) == IntPtr.Zero) return true;
                 int first = Marshal.ReadInt32(start), last = Marshal.ReadInt32(end);
-                string text = ReadNativeText(focus);
+                string text = ReadNativeText(focus, timeout, maxLength);
                 if (text == null || first < 0 || last < first || last > text.Length || last - first > 16384) return true;
                 context.Protected = false;
                 context.NativeSelectionStart = first;
@@ -1871,12 +1922,13 @@ namespace RaskladWindows {
             } finally { Marshal.FreeHGlobal(start); Marshal.FreeHGlobal(end); }
         }
 
-        private static bool ReplaceNativeRange(IntPtr focus, int start, string expected, string replacement) {
+        private static bool ReplaceNativeRange(IntPtr focus, int start, string expected, string replacement, string snapshot = null) {
             IntPtr active = Native.GetForegroundWindow();
             if (FocusedWindow(active) != focus || !InputAccess.Allows(active)) return false;
             string text = ReadNativeText(focus);
-            if (text == null || start < 0 || start + expected.Length > text.Length ||
+            if (text == null || (snapshot != null && text != snapshot) || start < 0 || start + expected.Length > text.Length ||
                 text.Substring(start, expected.Length) != expected) return false;
+            if (!SameInputField(active, focus)) return false;
             IntPtr ignored;
             if (Native.SendMessageTimeout(focus, 0xB1, (IntPtr)start, (IntPtr)(start + expected.Length), 2, 150, out ignored) == IntPtr.Zero) return false;
             IntPtr value = Marshal.StringToHGlobalUni(replacement);
@@ -1967,13 +2019,7 @@ namespace RaskladWindows {
             } finally {
                 if (!delegated) {
                     manual = null;
-                    List<Native.Input> replay = new List<Native.Input>(queuedKeys);
-                    queuedKeys.Clear(); undoPending = false;
-                    if (replay.Count > 0) {
-                        foreach (Native.Input input in replay)
-                            if (ReplayEditsInput(input)) undo = null;
-                        SendKeys(replay);
-                    }
+                    FinishQueuedInput(true);
                 }
             }
         }
@@ -2229,6 +2275,7 @@ namespace RaskladWindows {
                         if (item != null && (item.converted == null || item.converted == item.original)) item = null;
                         IntPtr pauseFocus = FocusedWindow(pauseWindow);
                         int revision = editingRevision;
+                        BeginQueuedInput(pauseWindow, pauseFocus, revision);
                         word.Clear(); recent = null; manual = item; undoPending = true; suppressedKeyUp = vk; correctionKeyDown = true;
                         dispatcher.BeginInvoke((Action)delegate { ProcessCorrection(pauseWindow, pauseFocus, revision); });
                         return (IntPtr)1;
@@ -2250,9 +2297,16 @@ namespace RaskladWindows {
                 dispatcher.BeginInvoke((Action)delegate { ConfirmWordDeletion(generation, window, focus, revision); });
             }
             if (pending != null || undoPending) {
-                if (message == Native.WM_KEYDOWN || message == Native.WM_SYSKEYDOWN || message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP)
-                    queuedKeys.Add(ReplayKey(key, message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP));
-                return (IntPtr)1;
+                bool up = message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP;
+                int identity = vk | ((int)key.scanCode << 8) | (((int)key.flags & 1) << 24);
+                if (SameQueueDestination() && (keyDownEvent || (up && queuedDownKeys.Remove(identity)))) {
+                    if (keyDownEvent) queuedDownKeys.Add(identity);
+                    queuedKeys.Add(ReplayKey(key, up));
+                    return (IntPtr)1;
+                }
+                // A new field receives its own physical input immediately. Pass through the
+                // release of a key whose press also passed through before this operation.
+                return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
             }
             if (message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP) {
                 return Native.CallNextHookEx(keyboardHook, code, wParam, lParam);
@@ -2340,6 +2394,7 @@ namespace RaskladWindows {
                 RememberTyped(c); word.Clear(); recent = null; undo = null; ResetPhrase();
                 IntPtr focus = FocusedWindow(active);
                 int revision = editingRevision;
+                BeginQueuedInput(active, focus, revision);
                 undoPending = true; suppressedKeyUp = vk;
                 dispatcher.BeginInvoke((Action)delegate { ProcessPunctuation(active, focus, revision, c, layout); });
                 return (IntPtr)1;
@@ -2372,6 +2427,7 @@ namespace RaskladWindows {
             PendingWord itemForProcessing = CaptureWord(vk, c, active);
             word.Clear();
             pending = itemForProcessing;
+            BeginQueuedInput(pending.foreground, pending.focus, pending.revision);
             suppressedKeyUp = vk;
             dispatcher.BeginInvoke((Action)ProcessPending);
             return (IntPtr)1;
@@ -3062,6 +3118,7 @@ namespace RaskladWindows {
                 if (args.Length == 1 && args[0] == "--update-dialog-test") return UpdateChecks.Dialog();
                 if (args.Length == 1 && args[0] == "--update-network-test") return UpdateChecks.Network();
                 if (args.Length == 1 && args[0] == "--dead-key-test") return DeadKeyChecks.Run();
+                if (args.Length == 1 && args[0] == "--input-queue-test") return CorrectionKeyChecks.Run(inputQueueOnly: true);
                 if (args.Length == 1 && args[0] == "--short-phrase-test") return CorrectionKeyChecks.Run(false, false, true);
                 if (args.Length == 1 && args[0] == "--abbreviation-test") return CorrectionKeyChecks.Run(false, false, false, true);
                 if (args.Length == 1 && args[0] == "--macos-parity-test") return CorrectionKeyChecks.Run(false, false, false, false, true);
