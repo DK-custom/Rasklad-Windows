@@ -1,3 +1,7 @@
+# Rasklad 1.9.17 — Windows x64
+
+- Keep **Check for updates** after a manual check. Show **Install update** only when automatic checking is enabled and a background check found a newer version. Show the available version and the Install/Cancel buttons in the confirmation dialog. Background checks never install an update on their own.
+
 # Rasklad 1.9.16 — Windows x64
 
 - Record aggregate keyboard-hook timings, without key codes or typed text, and add a tray command to restore the keyboard hook without restarting Rasklad.
