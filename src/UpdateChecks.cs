@@ -13,6 +13,8 @@ namespace RaskladWindows {
         private static bool Rejects(Action action) { try { action(); return false; } catch (Exception) { return true; } }
         private static void CheckManualFlow() {
             var release = new AppUpdater.Release { Version = new Version(99, 1, 0, 0) };
+            string commandText = UiText.Get("Проверить обновления", "Check for updates");
+            string installText = UiText.Get("Установить обновление", "Install update");
             int checks = 0, prompts = 0, installs = 0, messages = 0, saves = 0;
             bool approve = false;
             AppUpdater active = null;
@@ -28,11 +30,14 @@ namespace RaskladWindows {
                 found => { if (Object.ReferenceEquals(found, release)) installs++; return Task.FromResult(0); },
                 message => { messages++; })) {
                 active = updater;
-                string badge = null;
-                updater.AvailabilityChanged = version => badge = version;
+                ToolStripItem command = menu.Items[1];
+                Check(command.Text == commandText, "initial update check menu label");
+                bool badge = false;
+                updater.AvailabilityChanged = available => badge = available;
                 updater.Check(true).GetAwaiter().GetResult();
-                Check(checks == 1 && prompts == 1 && installs == 0 && messages == 0 && saves == 1 && badge == "99.1.0",
+                Check(checks == 1 && prompts == 1 && installs == 0 && messages == 0 && saves == 1 && badge,
                     "manual check offers install immediately; cancel avoids download and keeps the badge");
+                Check(command.Enabled && command.Text == commandText, "cancel keeps the update check menu label");
                 approve = true;
                 updater.Check(true).GetAwaiter().GetResult();
                 Check(checks == 1 && prompts == 2 && installs == 1 && saves == 1, "cached offer installs only with confirmation and without checking again");
@@ -41,8 +46,13 @@ namespace RaskladWindows {
             using (var menu = new TrayMenu())
             using (var updater = new AppUpdater(menu, delegate { }, delegate { }, () => { checks++; return Task.FromResult(release); },
                 found => { prompts++; return true; }, found => { installs++; return Task.FromResult(0); }, message => { messages++; })) {
+                bool badge = false;
+                updater.AvailabilityChanged = available => badge = available;
                 updater.Check(false).GetAwaiter().GetResult();
-                Check(checks == 1 && prompts == 0 && installs == 0 && messages == 0, "background update check stays silent");
+                Check(checks == 1 && prompts == 0 && installs == 0 && messages == 0 && badge && menu.Items[1].Text == installText,
+                    "background update check changes the label without prompting or installing");
+                menu.Items[2].PerformClick();
+                Check(!updater.Automatic && menu.Items[1].Text == commandText, "turning off automatic checks restores the check label");
             }
             checks = prompts = installs = 0;
             using (var menu = new TrayMenu())

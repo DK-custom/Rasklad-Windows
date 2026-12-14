@@ -24,10 +24,11 @@ namespace RaskladWindows {
         private readonly Func<Release, Task> install;
         private readonly Action<string> notify;
         private bool busy, disposed;
+        private bool foundAutomatically;
         private DateTime lastCheck = DateTime.MinValue;
         private Release available;
         internal bool Automatic = true;
-        internal Action<string> AvailabilityChanged;
+        internal Action<bool> AvailabilityChanged;
         internal void SetReleaseForTest(Release value) {
             if (!Program.TestMode) throw new InvalidOperationException("Test mode required");
             available = value; Refresh();
@@ -57,11 +58,10 @@ namespace RaskladWindows {
         private void Refresh() {
             if (disposed) return;
             checkItem.Enabled = !busy;
-            checkItem.Text = busy ? UiText.Get("Обновление…", "Updating…") : available == null ?
-                UiText.Get("Проверить обновления…", "Check for updates…") :
-                UiText.Get("Обновить до ", "Update to ") + available.Version.ToString(3) + "…";
+            checkItem.Text = Automatic && foundAutomatically ? UiText.Get("Установить обновление", "Install update") :
+                UiText.Get("Проверить обновления", "Check for updates");
             automaticItem.Checked = Automatic;
-            if (AvailabilityChanged != null) AvailabilityChanged(available == null ? null : available.Version.ToString(3));
+            if (AvailabilityChanged != null) AvailabilityChanged(available != null);
         }
         internal static Release Parse(string json) {
             // Strict shape and URL validation: no arbitrary hosts, repository paths or executables.
@@ -158,6 +158,7 @@ namespace RaskladWindows {
             try {
                 Release release = await findLatest();
                 available = Newer(release.Version, new Version(AppBranding.Version)) ? release : null;
+                foundAutomatically = !manual && available != null;
                 return true;
             } catch (Exception) {
                 DiagnosticLog.Write("update.check_failed");

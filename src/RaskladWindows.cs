@@ -552,7 +552,8 @@ namespace RaskladWindows {
         internal Rectangle PopupBoundsForTest { get { return suggestionPopup.BoundsForTest; } }
         internal bool ForceAutomationSelectionForTest;
         internal bool BrandingForTest { get { return tray.Text == AppBranding.Name && tray.Icon == AppBranding.TrayIcon; } }
-        internal bool UpdateIndicatorForTest { get { return tray.Icon == AppBranding.UpdateTrayIcon && tray.Text.Contains("99.0.0"); } }
+        internal bool UpdateIndicatorForTest { get { return tray.Icon == AppBranding.UpdateTrayIcon &&
+            tray.Text == AppBranding.Name + UiText.Get(" — доступно обновление", " — update available"); } }
         internal void SetUpdateAvailableForTest(bool value) { updater.SetReleaseForTest(value ? new AppUpdater.Release { Version = new Version(99, 0, 0, 0) } : null); }
 
         public TrayApp() {
@@ -665,9 +666,9 @@ namespace RaskladWindows {
             tray.Text = AppBranding.Name;
             tray.ContextMenuStrip = menu;
             tray.Visible = true;
-            updater.AvailabilityChanged = delegate(string version) {
-                tray.Icon = version == null ? AppBranding.TrayIcon : AppBranding.UpdateTrayIcon;
-                tray.Text = version == null ? AppBranding.Name : AppBranding.Name + UiText.Get(" — обновление ", " — update ") + version;
+            updater.AvailabilityChanged = delegate(bool available) {
+                tray.Icon = available ? AppBranding.UpdateTrayIcon : AppBranding.TrayIcon;
+                tray.Text = available ? AppBranding.Name + UiText.Get(" — доступно обновление", " — update available") : AppBranding.Name;
             };
             dispatcher = new Control();
             IntPtr unused = dispatcher.Handle;

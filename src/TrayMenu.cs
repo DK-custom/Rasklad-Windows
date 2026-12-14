@@ -296,7 +296,7 @@ namespace RaskladWindows {
                     TrayMenu menu = app.MenuForTest;
                     Require(app.BrandingForTest, "tray name/icon mismatch");
                     app.SetUpdateAvailableForTest(true);
-                    Require(app.UpdateIndicatorForTest, "available update must show tray badge and version");
+                    Require(app.UpdateIndicatorForTest, "available update must show a tray badge and a tooltip without a version");
                     app.SetUpdateAvailableForTest(false);
                     Require(app.BrandingForTest, "normal tray icon must return when no update is available");
                     Require(!(menu.Items[0] is ToolStripSeparator), "leading separator must be absent");
