@@ -1,4 +1,6 @@
-# Unreleased — Windows 1.9.13
+# Unreleased — Windows 1.9.14
+
+- Keep Windows dead-key state intact when inspecting or converting keystrokes. Verify acute accents and diaereses on US-International.
 
 - A manual update check opens a confirmation dialog with the installed and available versions. Install directly from the dialog or cancel. Background checks still only update the tray badge.
 

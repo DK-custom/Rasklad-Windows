@@ -19,6 +19,7 @@ foreach ($name in @('RaskladWindows', 'ITDictionary', 'RuntimeChecks', 'RuntimeS
 $arguments += Join-Path $PSScriptRoot 'src\CorrectionPolicy.cs'
 $arguments += Join-Path $PSScriptRoot 'src\ManualLearning.cs'
 $arguments += Join-Path $PSScriptRoot 'src\FnProbeWindow.cs'
+$arguments += Join-Path $PSScriptRoot 'src\DeadKeyChecks.cs'
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw "C# compiler failed: $LASTEXITCODE" }
 Write-Output $target

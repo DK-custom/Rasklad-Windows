@@ -2014,9 +2014,11 @@ namespace RaskladWindows {
                 !IsModifierKey(vk) && vk != Native.VK_F23 && vk != Native.VK_PAUSE && vk != correctionKey;
         }
 
-        private static char Translate(uint vk, uint scan, byte[] state, IntPtr layout) {
+        internal static char Translate(uint vk, uint scan, byte[] state, IntPtr layout) {
             StringBuilder output = new StringBuilder(8);
-            int count = Native.ToUnicodeEx(vk, scan, state, output, output.Capacity, 0, layout);
+            // A translation used for inspection must not consume or arm a Windows dead key.
+            const uint preserveKeyboardState = 0x04;
+            int count = Native.ToUnicodeEx(vk, scan, state, output, output.Capacity, preserveKeyboardState, layout);
             return count == 1 ? output[0] : '\0';
         }
 
@@ -3059,6 +3061,7 @@ namespace RaskladWindows {
                 if (args.Length == 1 && args[0] == "--update-test") return UpdateChecks.Run();
                 if (args.Length == 1 && args[0] == "--update-dialog-test") return UpdateChecks.Dialog();
                 if (args.Length == 1 && args[0] == "--update-network-test") return UpdateChecks.Network();
+                if (args.Length == 1 && args[0] == "--dead-key-test") return DeadKeyChecks.Run();
                 if (args.Length == 1 && args[0] == "--short-phrase-test") return CorrectionKeyChecks.Run(false, false, true);
                 if (args.Length == 1 && args[0] == "--abbreviation-test") return CorrectionKeyChecks.Run(false, false, false, true);
                 if (args.Length == 1 && args[0] == "--macos-parity-test") return CorrectionKeyChecks.Run(false, false, false, false, true);
