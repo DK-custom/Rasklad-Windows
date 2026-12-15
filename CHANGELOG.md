@@ -1,3 +1,8 @@
+# Rasklad 1.9.18 — Windows x64
+
+- Allow up to 1.5 seconds for the first successful input-field query while Windows UI Automation initializes. Later automatic queries retain the 250 ms timeout. Password, code and focus checks still apply.
+- Learn unfamiliar words with 4–30 letters after three unchanged uses across at least two days. Persist observations locally in Rasklad-personal.txt. Reject keyboard-neighbor runs and incomplete words. Reset unconfirmed observations after 30 days and expire vocabulary after 180 days without use. Undo and verified whole-word manual corrections forget matching entries. Short-word manual learning remains phrase-specific.
+
 # Rasklad 1.9.17 — Windows x64
 
 - Keep **Check for updates** after a manual check. Show **Install update** only when automatic checking is enabled and a background check found a newer version. Show the available version and the Install/Cancel buttons in the confirmation dialog. Background checks never install an update on their own.
