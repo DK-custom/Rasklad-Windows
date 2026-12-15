@@ -63,18 +63,20 @@
 
 На Windows CI запускает `build\Rasklad.exe --ci-test` после сборки и перед загрузкой артефактов. Этот режим проверяет правила исправления, обучение, встроенный IT-словарь и логику обновления с тестовыми данными. Проверки фокуса, системных словарей и подписи выполняются отдельно по процедуре выше.
 
-Workflow `build.yml` собирает артефакты, но не публикует релизы. Репозиторий `DK-custom/Rasklad-Windows` публикуется открыто по решению владельца, `main` отправлен. Публикация — отдельное решение владельца; релиз сначала создаётся черновиком:
+Workflow `build.yml` собирает артефакты. После согласования выпуска публиковать подписанные пакеты сразу как публичный latest по принятому решению владельца. Согласованный цикл доводить до установки и запуска постоянной копии для пользовательской проверки.
 
 ```powershell
 # Публичность репозитория разрешена владельцем.
-gh release create v1.0.33 --repo DK-custom/Rasklad-Windows --draft --target main `
-  --title 'Rasklad 1.0.33 для Windows' `
-  --notes-file dist/Rasklad-1.0.33-release-notes.md `
-  dist/Rasklad-1.0.33-windows-x64-Setup.exe `
-  dist/Rasklad-1.0.33-windows-x64-portable.zip `
-  dist/Rasklad-1.0.33-source.zip dist/Rasklad-signing.cer dist/SHA256SUMS.txt
+gh release create v1.9.18 --repo DK-custom/Rasklad-Windows --latest --target '<release-commit-sha>' `
+  --title 'Rasklad 1.9.18 для Windows' `
+  --notes-file build/github-1.9.18-notes.md `
+  dist/Rasklad-1.9.18-windows-x64-Setup.exe `
+  dist/Rasklad-1.9.18-windows-x64-portable.zip `
+  dist/Rasklad-1.9.18-source.zip dist/Rasklad-signing.cer dist/SHA256SUMS.txt
 ```
 
 `dist` должен быть собран из того же коммита, что отправлен в `main` (`git status` чистый).
+
+После публикации сверить статус latest, тег и SHA-256 всех пяти файлов на GitHub, проверить скачивание portable и подпись через `--update-network-test`. При установке сохранить настройки и личные словари, использовать штатный помощник обновления с резервной копией, затем проверить версию и хеш постоянного EXE. Запускать через `Desktop/Rasklad.lnk` с помощью Explorer. Если пользователь просит отдельно проверить переход со старой версии, оставить её установленной для этого прогона. В отчёте указывать опубликованную и установленную версии и оставшиеся проверки реального ввода. Обновить `PROJECT_CONTEXT.md`.
 
 Установщик не мигрирует автоматически файлы из произвольных старых папок и не перенастраивает чужие задачи Copilot/Punto Switcher. Пользователь закрывает старую копию и переносит свои файлы явно.
