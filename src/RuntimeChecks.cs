@@ -1,10 +1,36 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Threading.Tasks;
 
 namespace RaskladWindows {
     static class RuntimeChecks {
+        private static async Task CheckFirstContextQuery() {
+            var query = new InputContextQuery();
+            var stalled = new TaskCompletionSource<InputContext>();
+            var elapsed = Stopwatch.StartNew();
+            InputContext coldTimeout = await query.Wait(stalled.Task, false);
+            if (!coldTimeout.Protected || coldTimeout.SkipReason != "skip.context_timeout" || elapsed.ElapsedMilliseconds > 3000)
+                throw new Exception("A stalled first context must time out without permitting correction");
+            var first = new InputContext { Protected = false };
+            Task<InputContext> cold = Task.Run(async delegate { await Task.Delay(450); return first; });
+            if (!Object.ReferenceEquals(await query.Wait(cold, false), first))
+                throw new Exception("The first input context must survive a cold UI Automation start beyond 250 ms");
+            var blocked = new TaskCompletionSource<InputContext>();
+            elapsed.Restart();
+            InputContext timeout = await query.Wait(blocked.Task, false);
+            if (!timeout.Protected || timeout.SkipReason != "skip.context_timeout" || elapsed.ElapsedMilliseconds > 1000)
+                throw new Exception("Later input context timeouts must remain protected");
+            Task<InputContext> selection = Task.Run(async delegate { await Task.Delay(450); return first; });
+            if (!Object.ReferenceEquals(await query.Wait(selection, true), first))
+                throw new Exception("Manual selection queries must retain their longer timeout");
+            var password = new InputContext { SkipReason = "skip.password" };
+            if (!Object.ReferenceEquals(await query.Wait(Task.FromResult(password), false), password) || !password.Protected)
+                throw new Exception("Password protection must survive context initialization");
+            Console.WriteLine("Cold-start context, bounded timeout and password guard PASS");
+        }
         internal static void Run(bool checkUiAutomation) {
+            CheckFirstContextQuery().GetAwaiter().GetResult();
             ManualLearning.Check();
             var timing = new HookTiming();
             timing.Record(Stopwatch.Frequency / 100);

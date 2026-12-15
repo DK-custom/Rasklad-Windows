@@ -1299,6 +1299,7 @@ namespace RaskladWindows {
                 capsActive = false;
         }
 
+        private static readonly InputContextQuery inputContextQuery = new InputContextQuery();
         internal static async Task<InputContext> GetInputContextAsync(bool readSelection = false) {
             IntPtr queryWindow = Native.GetForegroundWindow();
             IntPtr queryFocus = FocusedWindow(queryWindow);
@@ -1385,11 +1386,10 @@ namespace RaskladWindows {
                 } catch (Exception) { return new InputContext(); }
                 return context;
             });
-            if (await Task.WhenAny(check, Task.Delay(readSelection ? 750 : 250)) != check)
-                return new InputContext { SkipReason = "skip.context_timeout" };
+            InputContext result = await inputContextQuery.Wait(check, readSelection);
             if (Native.GetForegroundWindow() != queryWindow || FocusedWindow(queryWindow) != queryFocus)
                 return new InputContext { SkipReason = "skip.focus_changed" };
-            return await check;
+            return result;
         }
 
         private bool IsProtectedCode(IntPtr window, InputContext context) {

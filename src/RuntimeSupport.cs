@@ -4,9 +4,24 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace RaskladWindows {
+    sealed class InputContextQuery {
+        private int initialized;
+        internal async Task<InputContext> Wait(Task<InputContext> query, bool readSelection) {
+            // UI Automation may initialize its provider on the first field query.
+            int timeout = System.Threading.Thread.VolatileRead(ref initialized) == 0 ? 1500 : readSelection ? 750 : 250;
+            if (await Task.WhenAny(query, Task.Delay(timeout)).ConfigureAwait(false) != query)
+                return new InputContext { SkipReason = "skip.context_timeout" };
+            InputContext context = await query.ConfigureAwait(false);
+            if (!context.Protected || context.SkipReason == "skip.password")
+                System.Threading.Interlocked.Exchange(ref initialized, 1);
+            return context;
+        }
+    }
+
     struct HookTimingSample {
         internal int Events, Slow, MaxMilliseconds;
     }
