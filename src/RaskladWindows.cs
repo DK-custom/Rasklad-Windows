@@ -500,6 +500,7 @@ namespace RaskladWindows {
         private readonly string replacementRulesPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Rasklad-replacements.txt");
         private readonly UndoLearning undoLearning = new UndoLearning();
         private readonly ManualLearning manualLearning = new ManualLearning(Program.TestMode ? null : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Rasklad-learning.txt"));
+        private readonly PersonalWords personalWords = new PersonalWords(Program.TestMode ? null : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Rasklad-personal.txt"));
         private readonly TypedWordEdit typedWordEdit = new TypedWordEdit();
         private long learningGeneration;
         private long lastObservationGeneration;
@@ -898,6 +899,9 @@ namespace RaskladWindows {
         }
 
         private bool IsKnown(string wordText, bool russianLanguage) {
+            return personalWords.Knows(wordText, russianLanguage) || IsDictionaryWord(wordText, russianLanguage);
+        }
+        private bool IsDictionaryWord(string wordText, bool russianLanguage) {
             return (!russianLanguage && wordText.IndexOf('\'') >= 0 && commonEnglishShort.Contains(wordText)) ||
                 customWords.Contains(CustomKey(wordText, russianLanguage)) ||
                 itDictionary.IsWord(wordText, russianLanguage) || speller.IsCorrect(wordText, russianLanguage);
@@ -1634,6 +1638,7 @@ namespace RaskladWindows {
                             if (!delimiterSent) phraseRussian = null;
                         }
                     }
+                    if (!delimiterSent) ObservePersonalWord(item, context);
                 }
             } catch (Exception ex) {
                 if (Program.TestMode) Console.WriteLine(ex);
@@ -1704,6 +1709,25 @@ namespace RaskladWindows {
                 selectionStart = item.selectionStart, fieldBounds = item.fieldBounds, caretPoint = item.caretPoint };
         }
 
+        private void ObservePersonalWord(PendingWord item, InputContext context) {
+            LearningFrame frame = context.Learning;
+            if (!autoEnabled || item.mixedLayout || item.suffix.Length != 0 || item.original != item.sourceCheck ||
+                context.Protected || IsProtectedCode(item.foreground, context) || frame == null || frame.Length != 0 ||
+                item.revision != editingRevision || !SameInputField(item.foreground, item.focus) ||
+                !frame.WordAt(frame.Start - item.original.Length, item.original) ||
+                !PersonalWords.Candidate(item.sourceCheck, item.sourceRussian) ||
+                IsTableAbbreviation(item.sourceCheck) || IsDictionaryWord(item.sourceCheck.ToLowerInvariant(), item.sourceRussian) ||
+                item.targetCheck == null || IsKnown(item.targetCheck.ToLowerInvariant(), !item.sourceRussian)) return;
+            try { personalWords.Observe(item.sourceCheck, item.sourceRussian); }
+            catch (IOException) { LearningSaveFailed(); }
+            catch (UnauthorizedAccessException) { LearningSaveFailed(); }
+        }
+        private void ForgetPersonalWords(string source, string target) {
+            try { personalWords.Forget(source); personalWords.Forget(target); }
+            catch (IOException) { LearningSaveFailed(); }
+            catch (UnauthorizedAccessException) { LearningSaveFailed(); }
+        }
+
         private void ProcessUndo(InputContext context) {
             UndoRecord item = undo;
             undo = null;
@@ -1732,6 +1756,7 @@ namespace RaskladWindows {
                     phraseRussian = item.sourceRussian;
                     ambiguousPrevious.Clear();
                     RevokeManualObservation(item);
+                    if (item.selectionStart == -1) ForgetPersonalWords(item.original, item.converted);
                     typedWordEdit.Clear();
                     bool weakened = verifiedRuleUndo && WeakenLearnedRule(item.appliedRule);
                     bool added = false;
@@ -1775,6 +1800,7 @@ namespace RaskladWindows {
             LearningFrame frame = context.Learning; bool sourceRussian;
             if (context.Protected || IsProtectedCode(record.foreground, context) || frame == null || !frame.WordAt(start, verifiedTyping ? target : source) ||
                 !ManualLearning.Language(source, out sourceRussian)) return;
+            ForgetPersonalWords(source, target);
             if (!completed && !verifiedTyping && frame.Length == 0 && frame.Start == start + source.Length) {
                 pendingObservation = new PendingObservation { Context = context, Record = record, Source = source, Target = target,
                     Start = start, End = start + target.Length, Expected = frame.Text.Remove(start, source.Length).Insert(start, target) };

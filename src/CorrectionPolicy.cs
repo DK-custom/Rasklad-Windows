@@ -29,6 +29,11 @@ namespace RaskladWindows {
             return ar < br ? br - ar == 1 && (bc == ac || bc == ac - 1) :
                 ar - br == 1 && (ac == bc || ac == bc - 1);
         }
+        internal static bool KeyboardRun(string value) {
+            for (int i = 1; i < value.Length; i++)
+                if (value[i] != value[i - 1] && !Neighbors(value[i - 1], value[i])) return false;
+            return true;
+        }
         internal static bool TypoLike(string a, string b) {
             a = a.ToLowerInvariant(); b = b.ToLowerInvariant();
             // Preserve the existing Windows-specific, dictionary-confirmed bound-suffix correction.

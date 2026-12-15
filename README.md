@@ -28,6 +28,7 @@ The Windows application is developed separately from [Rasklad for macOS](https:/
 - **Punctuation spacing:** `word ,` → `word,`. Copilot restores the removed space once. Double spaces, opening brackets and dashes are preserved.
 - **Code and password protection:** recognized password fields, excluded applications, terminals, code editors and Markdown code are skipped.
 - **Personal dictionary and application exceptions.** The **Accept spelling** submenu offers the original word, the other layout and Windows spelling suggestions; select a spelling to add it, or select a checked spelling to remove it. Repeated undo/redo of the same correction does not train the dictionary.
+- **Automatic personal vocabulary:** unfamiliar words with at least four letters become recognized after three uses across at least two days. Only complete words left uncorrected are counted; neighboring-key runs are rejected. Observations are stored in `Rasklad-personal.txt` next to the executable. Unconfirmed observations reset after 30 days, and words expire after 180 days without use. Undo or manual correction removes the word from this vocabulary.
 - **English and Russian interface**, selected from the Windows display language at startup. Other display languages use English. The menu language is independent of the active keyboard layout.
 - **Caret-anchored hints**, light/dark themes, rounded tray menu sections and a 10 pt menu font.
 - **Start with Windows** toggle in the tray menu, compatible with the installer's per-user startup shortcut.

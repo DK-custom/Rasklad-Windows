@@ -32,6 +32,7 @@ namespace RaskladWindows {
         internal static void Run(bool checkUiAutomation) {
             CheckFirstContextQuery().GetAwaiter().GetResult();
             ManualLearning.Check();
+            PersonalWordsChecks.Run();
             var timing = new HookTiming();
             timing.Record(Stopwatch.Frequency / 100);
             timing.Record(Stopwatch.Frequency / 10);
