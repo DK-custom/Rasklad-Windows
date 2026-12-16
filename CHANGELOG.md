@@ -1,3 +1,7 @@
+# Rasklad 1.9.19 — Windows x64
+
+- Add metadata-only startup diagnostics for the first physical input and the first three queued words. Record field-query outcomes and correction decisions to help investigate skipped words after launch. The diagnostic contains no typed words or key codes.
+
 # Rasklad 1.9.18 — Windows x64
 
 - Allow up to 1.5 seconds for the first successful input-field query while Windows UI Automation initializes. Later automatic queries retain the 250 ms timeout. Password, code and focus checks still apply.

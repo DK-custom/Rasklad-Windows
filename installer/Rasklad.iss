@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.9.18"
+  #define AppVersion "1.9.19"
 #endif
 #ifndef PackageDir
   #error PackageDir is required

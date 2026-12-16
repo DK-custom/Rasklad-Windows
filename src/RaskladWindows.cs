@@ -228,6 +228,7 @@ namespace RaskladWindows {
         public bool sourceRussian, mixedLayout, afterNumber;
         public int delimiterVk;
         public int revision;
+        public int startupTrace;
         public char delimiter;
         public IntPtr foreground, focus, originalLayout;
     }
@@ -533,6 +534,8 @@ namespace RaskladWindows {
         private int suppressedKeyUp = -1;
         private bool capsActive, capsKeyDown;
         private int editingRevision;
+        private int startupWords;
+        private bool startupInputSeen;
         private bool autoEnabled = true, typoEnabled = true, spellingEnabled = true, codeProtectionEnabled = true, undoPending;
         private bool copilotEnabled, copilotChord;
         private int correctionKey = Native.VK_PAUSE;
@@ -1454,10 +1457,12 @@ namespace RaskladWindows {
             InputContext learningContext = null;
             LearningFrame anchor = null;
             try {
+                TraceStartupWord(item, "checking");
                 if (item.revision != editingRevision) { DiagnosticLog.Write("skip.caret_changed"); return; }
                 anchor = CaptureDelimiterAnchor(item.foreground, item.focus, item.revision, item.original, item.delimiter);
                 if (Program.TestMode && DelayedInputGateForTest != null) await DelayedInputGateForTest;
                 InputContext context = await GetInputContextAsync();
+                TraceStartupWord(item, context.Protected ? context.SkipReason : "field_ready");
                 if (item.revision != editingRevision) { DiagnosticLog.Write("skip.caret_changed"); return; }
                 // The first native snapshot may precede delivery of the final WM_CHAR events.
                 // Refresh it after the asynchronous context query before checking exact word bounds.
@@ -1540,6 +1545,7 @@ namespace RaskladWindows {
                         PhraseChainLength(previous, item) > 0 &&
                         CorrectionPolicy.SetPhrase(previous[previous.Length - 1].converted + " " + item.converted, !item.sourceRussian);
                     if (setPhrase) sourceCorrect = false;
+                    TraceStartupWord(item, sourceCorrect ? "source_known" : "source_unknown");
                     if (Program.TestMode) Console.WriteLine("sourceCorrect=" + sourceCorrect);
                     if (sourceCorrect && !preserveAbbreviation && !numberedToken && !shortDictionaryBlocked && typoEnabled && !item.mixedLayout) {
                         string correctedCase = CaseCorrectionForTest(item.sourceCheck,
@@ -1573,6 +1579,7 @@ namespace RaskladWindows {
                         }
                         bool targetCorrect = autoEnabled && item.converted != null &&
                             (setPhrase || modelCode || shortLayoutWord || IsKnown(item.targetCheck.ToLowerInvariant(), !item.sourceRussian));
+                        TraceStartupWord(item, targetCorrect ? "target_known" : "target_unknown");
                         if (Program.TestMode) Console.WriteLine("targetCorrect=" + targetCorrect);
                         bool targetClose = false;
                         string targetSuggestion = null;
@@ -1645,6 +1652,7 @@ namespace RaskladWindows {
                 DiagnosticLog.Write("error.dictionary");
                 tray.Text = UiText.Get("Ошибка словаря: ", "Dictionary error: ") + ex.GetType().Name;
             } finally {
+                TraceStartupWord(item, delimiterSent ? "replaced" : "kept");
                 if (!delimiterSent && item.revision == editingRevision && Native.GetForegroundWindow() == item.foreground &&
                     (item.focus == IntPtr.Zero || FocusedWindow(item.foreground) == item.focus))
                     SendDelimiter(item.delimiterVk, item.delimiter);
@@ -1659,6 +1667,10 @@ namespace RaskladWindows {
                 if (item.delimiterVk != Native.VK_SPACE) ResetPhrase();
                 if (item.delimiterVk == Native.VK_TAB) recentTyped.Clear();
             }
+        }
+
+        private static void TraceStartupWord(PendingWord item, string stage) {
+            if (item.startupTrace > 0) DiagnosticLog.Write("startup.word_" + item.startupTrace + "." + stage);
         }
 
         private bool FindLearnedReplacement(PendingWord item, LearningFrame frame, out string original, out string replacement, out bool targetRussian, out bool delayed, out ManualLearning.Entry appliedRule) {
@@ -2249,6 +2261,10 @@ namespace RaskladWindows {
             bool externalKey = key.extraInfo != Native.OurInputMarker && key.extraInfo != CopilotPauseMarker &&
                 key.extraInfo != Native.ReplayInputMarker &&
                 ((key.flags & Native.LLKHF_INJECTED) == 0 || Program.TestMode && key.extraInfo == UIntPtr.Zero);
+            if (externalKey && keyDownEvent && !startupInputSeen && !IsModifierKey(vk)) {
+                startupInputSeen = true;
+                DiagnosticLog.Write("startup.first_input");
+            }
             if (fnProbeWindow != null && !fnProbeWindow.IsDisposed && fnProbeWindow.Visible &&
                 Native.GetForegroundWindow() == fnProbeWindow.Handle) {
                 if (externalKey && (keyDownEvent || message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP))
@@ -2436,6 +2452,7 @@ namespace RaskladWindows {
                     typedWordEdit.BeforeDelete(beforeDelete.Protected ? null : beforeDelete.Learning);
             }
             if (active == IntPtr.Zero || (!modifier && vk != Native.VK_F23 && Down(vk))) {
+                if (startupWords < 3) DiagnosticLog.Write("startup.input_modifier_or_window");
                 word.Clear(); recent = null; ResetTypingContext(); return IntPtr.Zero;
             }
             if (modifier || vk == Native.VK_F23)
@@ -2455,10 +2472,12 @@ namespace RaskladWindows {
             IntPtr layout = Native.GetKeyboardLayout(thread);
             int language = unchecked((ushort)layout.ToInt64());
             if (language != 0x0409 && language != 0x0419) {
+                if (startupWords < 3) DiagnosticLog.Write("startup.input_other_layout");
                 word.Clear(); return IntPtr.Zero;
             }
             byte[] state = new byte[256];
             if (!Native.GetKeyboardState(state)) {
+                if (startupWords < 3) DiagnosticLog.Write("startup.input_state_unavailable");
                 word.Clear(); return IntPtr.Zero;
             }
             state[Native.VK_SHIFT] = (byte)((Native.GetAsyncKeyState(Native.VK_SHIFT) & 0x8000) != 0 ? 0x80 : 0);
@@ -2507,6 +2526,10 @@ namespace RaskladWindows {
             PendingWord itemForProcessing = CaptureWord(vk, c, active);
             word.Clear();
             pending = itemForProcessing;
+            if (startupWords < 3) {
+                pending.startupTrace = ++startupWords;
+                TraceStartupWord(pending, "queued");
+            }
             BeginQueuedInput(pending.foreground, pending.focus, pending.revision);
             suppressedKeyUp = vk;
             dispatcher.BeginInvoke((Action)ProcessPending);
