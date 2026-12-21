@@ -671,7 +671,7 @@ namespace RaskladWindows {
             tray.Icon = AppBranding.TrayIcon;
             tray.Text = AppBranding.Name;
             tray.ContextMenuStrip = menu;
-            tray.Visible = true;
+            tray.Visible = !Program.TestMode;
             updater.AvailabilityChanged = delegate(bool available) {
                 tray.Icon = available ? AppBranding.UpdateTrayIcon : AppBranding.TrayIcon;
                 tray.Text = available ? AppBranding.Name + UiText.Get(" — доступно обновление", " — update available") : AppBranding.Name;
