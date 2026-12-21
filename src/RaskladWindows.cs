@@ -244,6 +244,7 @@ namespace RaskladWindows {
         public char delimiter;
         public IntPtr foreground, focus, sourceLayout;
         public bool typo, sourceRussian, punctuation;
+        public KeyStroke[] earlyKeys;
         public Rectangle? fieldBounds;
         public Point? caretPoint;
         public int selectionStart = -1;
@@ -536,6 +537,7 @@ namespace RaskladWindows {
         private int editingRevision;
         private int startupWords;
         private bool startupInputSeen;
+        private bool earlyQueryPending, earlyRefused;
         private bool autoEnabled = true, typoEnabled = true, spellingEnabled = true, codeProtectionEnabled = true, undoPending;
         private bool copilotEnabled, copilotChord;
         private int correctionKey = Native.VK_PAUSE;
@@ -919,7 +921,7 @@ namespace RaskladWindows {
             ResetTypingContext(); word.Clear(); recent = null; undo = null; manual = null; typedWordEdit.Clear(); pendingObservation = null; lastObservationOpen = false; suggestionPopup.Dismiss();
         }
         private void ResetPhrase() { phraseRussian = null; ambiguousPrevious.Clear(); }
-        private void ResetTypingContext() { ResetPhrase(); recentTyped.Clear(); }
+        private void ResetTypingContext() { ResetPhrase(); recentTyped.Clear(); earlyRefused = false; }
 
         internal static bool InsideMarkdownCodeForTest(string text) {
             int blocks = 0, lastBlockEnd = 0;
@@ -1718,7 +1720,68 @@ namespace RaskladWindows {
                 delimiterVk = item.delimiterVk, delimiter = item.delimiter,
                 foreground = item.foreground, focus = item.focus, sourceLayout = layout,
                 sourceRussian = unchecked((ushort)layout.ToInt64()) == 0x0419,
-                selectionStart = item.selectionStart, fieldBounds = item.fieldBounds, caretPoint = item.caretPoint };
+                selectionStart = item.selectionStart, fieldBounds = item.fieldBounds, caretPoint = item.caretPoint, earlyKeys = item.earlyKeys };
+        }
+
+        private bool SameEarlyInput(PendingWord item, long generation) {
+            return generation == learningGeneration && item.revision == editingRevision && pending == null && !undoPending &&
+                autoEnabled && !earlyRefused && !Down(0) && !Pressed(Native.VK_SHIFT) &&
+                JoinWord() == item.original && SameInputField(item.foreground, item.focus) &&
+                Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(item.foreground, IntPtr.Zero)) == item.originalLayout;
+        }
+        private void RestoreEarlyWord(UndoRecord record, string text, string replaced, IntPtr layout) {
+            wordLanguage = unchecked((ushort)layout.ToInt64());
+            EarlyCorrection.RestoreWord(word, recentTyped, record, text, replaced, layout);
+        }
+        private async void ProcessEarlyWord() {
+            if (earlyQueryPending || pending != null || undoPending || earlyRefused || !autoEnabled || word.Count < 4) return;
+            IntPtr active = Native.GetForegroundWindow();
+            PendingWord item = CaptureWord(0, '\0', active);
+            if (item.mixedLayout || item.suffix.Length != 0 || item.converted == null || IsTableAbbreviation(item.original) ||
+                !EarlyCorrection.Allowed(item.original, true, false, false, false) ||
+                customWords.Contains(CustomKey(item.original, item.sourceRussian))) return;
+            string prescribed;
+            if (typoEnabled && replacementRules.TryGet(item.original, item.sourceRussian, out prescribed)) return;
+            string learned; bool targetRussian; ManualLearning.Entry applied;
+            bool rule = manualLearning.TryGet(item.original, item.sourceRussian, out learned, out targetRussian, out applied, "") &&
+                targetRussian != item.sourceRussian && learned.Equals(item.converted, StringComparison.OrdinalIgnoreCase);
+            if (!rule && !personalWords.Knows(item.converted, !item.sourceRussian)) return;
+            if (!rule) applied = null;
+            long generation = learningGeneration;
+            earlyQueryPending = true;
+            bool ownsQueue = false;
+            try {
+                InputContext context = await GetInputContextAsync();
+                if (!SameEarlyInput(item, generation) || context.Protected || IsProtectedCode(active, context) ||
+                    !InputAccess.Allows(active) || excludedApps.Contains(ApplicationName(active) ?? "") ||
+                    !EarlyCorrection.SameWord(context.Learning, context.Learning, item.original) || IsKnown(item.original.ToLowerInvariant(), item.sourceRussian)) return;
+                bool? prefix = await WordCompletions.HasPrefix(item.original.ToLowerInvariant(), item.sourceRussian);
+                if (!prefix.HasValue) DiagnosticLog.Write("learning.early_prefix_unavailable");
+                if (!EarlyCorrection.Allowed(item.original, true, false, prefix, earlyRefused) || !SameEarlyInput(item, generation)) return;
+                InputContext current = await GetInputContextAsync();
+                if (!SameEarlyInput(item, generation) || current.Protected || IsProtectedCode(active, current) ||
+                    !EarlyCorrection.SameWord(context.Learning, current.Learning, item.original)) return;
+                var record = new UndoRecord { original = item.original, converted = item.converted, earlyKeys = word.ToArray(),
+                    foreground = active, focus = item.focus, sourceLayout = item.originalLayout, sourceRussian = item.sourceRussian,
+                    appliedRule = applied, appliedField = current.Learning.Field, appliedStart = current.Learning.Start - item.original.Length,
+                    fieldBounds = current.FieldBounds, caretPoint = current.CaretPoint };
+                BeginQueuedInput(active, item.focus, item.revision);
+                undoPending = ownsQueue = true;
+                if (!ReplaceTypedWord(item.original.Length, item.converted, 0, '\0')) return;
+                IntPtr target = item.sourceRussian ? englishLayout : russianLayout, ignored;
+                if (Native.SendMessageTimeout(active, Native.WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, target, 2, 150, out ignored) == IntPtr.Zero)
+                    Native.PostMessage(active, Native.WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, target);
+                RestoreEarlyWord(record, item.converted, item.original, target);
+                undo = record; recent = null;
+                DiagnosticLog.Write(rule ? "learning.early_rule" : "personal.early_word");
+                NotifyChange(item.original, item.converted, true, current.FieldBounds, current.CaretPoint);
+            } catch (Exception) { DiagnosticLog.Write("learning.early_unavailable"); }
+            finally {
+                if (ownsQueue) FinishQueuedInput(true);
+                earlyQueryPending = false;
+                if (generation != learningGeneration && word.Count >= 4 && !earlyRefused)
+                    dispatcher.BeginInvoke((Action)ProcessEarlyWord);
+            }
         }
 
         private void ObservePersonalWord(PendingWord item, InputContext context) {
@@ -1747,8 +1810,11 @@ namespace RaskladWindows {
             try {
                 bool verifiedRuleUndo = false;
                 LearningFrame frame = context.Learning;
+                if (item != null && item.earlyKeys != null && (frame == null || frame.Field != item.appliedField ||
+                    frame.Length != 0 || frame.Start != item.appliedStart + item.converted.Length ||
+                    !frame.WordAt(item.appliedStart, item.converted) || IsProtectedCode(item.foreground, context))) return;
                 if (item != null && item.appliedRule != null && frame != null) {
-                    string expected = item.converted + item.delimiter;
+                    string expected = item.converted + (item.delimiterVk == 0 ? "" : item.delimiter.ToString());
                     if (frame.Field != item.appliedField || frame.Length != 0 || frame.Start > frame.Text.Length ||
                         item.appliedStart < 0 || frame.Start != item.appliedStart + expected.Length ||
                         String.CompareOrdinal(frame.Text, item.appliedStart, expected, 0, expected.Length) != 0 ||
@@ -1769,6 +1835,10 @@ namespace RaskladWindows {
                     ambiguousPrevious.Clear();
                     RevokeManualObservation(item);
                     if (item.selectionStart == -1) ForgetPersonalWords(item.original, item.converted);
+                    if (item.earlyKeys != null) {
+                        RestoreEarlyWord(item, item.original, item.converted, item.sourceLayout);
+                        earlyRefused = true;
+                    }
                     typedWordEdit.Clear();
                     bool weakened = verifiedRuleUndo && WeakenLearnedRule(item.appliedRule);
                     bool added = false;
@@ -1822,7 +1892,8 @@ namespace RaskladWindows {
             string token = frame.Field + ":" + start + ":" + learningGeneration;
             try {
                 string wordContext = ManualLearning.ShortWord(source) ? ManualLearning.PhraseContext(frame, start, verifiedTyping ? target : source) : "";
-                int count = manualLearning.Observe(source, sourceRussian, target, token, wordContext);
+                bool immediate = !ManualLearning.ShortWord(source) && !IsKnown(source.ToLowerInvariant(), sourceRussian);
+                int count = manualLearning.Observe(source, sourceRussian, target, token, wordContext, immediate);
                 if (count <= 0) return;
                 record.learningSource = source; record.learningTarget = target; record.learningRussian = sourceRussian; record.learningToken = token; record.learningContext = wordContext;
                 lastObservation = record; lastObservationGeneration = learningGeneration;
@@ -2256,6 +2327,7 @@ namespace RaskladWindows {
             int message = wParam.ToInt32();
             int vk = (int)key.vkCode;
             bool keyDownEvent = message == Native.WM_KEYDOWN || message == Native.WM_SYSKEYDOWN;
+            UndoRecord earlyAtSpace = keyDownEvent && vk == Native.VK_SPACE && undo != null && undo.earlyKeys != null ? undo : null;
             // Modifier taps pass through to Windows; any chord cancels correction.
             // Act only after release, so replayed text never inherits Alt/Ctrl.
             bool externalKey = key.extraInfo != Native.OurInputMarker && key.extraInfo != CopilotPauseMarker &&
@@ -2405,6 +2477,8 @@ namespace RaskladWindows {
                 return IntPtr.Zero;
             }
             if (message == Native.WM_KEYUP || message == Native.WM_SYSKEYUP) {
+                if (word.Count >= 4 && !earlyRefused && !earlyQueryPending)
+                    dispatcher.BeginInvoke((Action)ProcessEarlyWord);
                 return IntPtr.Zero;
             }
             if (message != Native.WM_KEYDOWN && message != Native.WM_SYSKEYDOWN)
@@ -2508,7 +2582,7 @@ namespace RaskladWindows {
             bool possibleRussianLetter = language == 0x0409 &&
                 (c == '\'' || (word.Count > 0 ? c == ',' || c == ';' || c == '.' : c == ',' || c == '['));
             if (IsRussian(c) || IsEnglish(c) || possibleRussianLetter || word.Count > 0 && (IsWordJoiner(c) || Char.IsDigit(c))) {
-                if (word.Count == 0) wordLanguage = language;
+                if (word.Count == 0) { wordLanguage = language; earlyRefused = false; }
                 if (word.Count >= 64) word.Clear();
                 word.Add(new KeyStroke { vk = key.vkCode, scan = key.scanCode, language = language,
                     keyboardState = state, character = c });
@@ -2525,6 +2599,13 @@ namespace RaskladWindows {
             }
             PendingWord itemForProcessing = CaptureWord(vk, c, active);
             word.Clear();
+            if (earlyAtSpace != null && itemForProcessing.original == earlyAtSpace.converted) {
+                earlyAtSpace.earlyKeys = null;
+                earlyAtSpace.delimiterVk = Native.VK_SPACE; earlyAtSpace.delimiter = ' ';
+                undo = earlyAtSpace; recent = itemForProcessing; earlyRefused = false;
+                return IntPtr.Zero;
+            }
+            if (earlyRefused) { earlyRefused = false; return IntPtr.Zero; }
             pending = itemForProcessing;
             if (startupWords < 3) {
                 pending.startupTrace = ++startupWords;
@@ -3226,6 +3307,7 @@ namespace RaskladWindows {
         }
 
         [STAThread] static int Main(string[] args) {
+            if (args.Length == 1 && args[0] == "--completion-test") return AdaptiveLearningChecks.Completions();
             if (args.Length == 1 && args[0] == "--ci-test") return CiTest();
             try {
                 if (args.Length == 3 && args[0] == "--apply-update") return AppUpdater.Apply(args[1], args[2]);

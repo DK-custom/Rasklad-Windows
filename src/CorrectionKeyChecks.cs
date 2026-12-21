@@ -135,7 +135,7 @@ namespace RaskladWindows {
                                 ManualLearning learning = (ManualLearning)typeof(TrayApp).GetField("manualLearning", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(app);
                                 await Focus(form, box); box.Clear(); app.ResetContextForTest();
                                 await TypeCodeFixture(form, "zxqv "); Send(19, -19); await Task.Delay(650);
-                                Check(box.Text == "ячйм " && learning.CountForTest("zxqv", false) == 1, "manual first replacement observation");
+                                Check(box.Text == "ячйм " && learning.CountForTest("zxqv", false) == 2, "manual first unknown word creates a rule");
                                 Send(19, -19); await Task.Delay(600);
                                 Check(box.Text == "zxqv " && learning.CountForTest("zxqv", false) == 0, "manual undo revokes observation");
                                 Send(19, -19); await Task.Delay(600);
@@ -143,11 +143,11 @@ namespace RaskladWindows {
                                 for (int n = 1; n <= 2; n++) {
                                     await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "zxqv ");
                                     Send(19, -19); await Task.Delay(650);
-                                    Check(box.Text == "ячйм " && learning.CountForTest("zxqv", false) == n, "independent manual replacement " + n);
+                                    Check(box.Text == "ячйм " && learning.CountForTest("zxqv", false) == 2, "independent manual replacement " + n);
                                 }
                                 for (int j = 0; j < 5; j++) { Send(8, -8); await Task.Delay(35); }
                                 await Task.Delay(700); await TypeCodeFixture(form, "zzvq ");
-                                Check(learning.CountForTest("ячйм", true) == 1 && learning.CountForTest("zxqv", false) == 2,
+                                Check(learning.CountForTest("ячйм", true) == 2 && learning.CountForTest("zxqv", false) == 2,
                                     "typing after manual conversion learns actual whole source word");
                                 Set(app, "autoEnabled", true); await Focus(form, box); box.Clear(); app.ResetContextForTest();
                                 await TypeCodeFixture(form, "zxqv "); Check(box.Text == "ячйм ", "learned layout rule applied automatically");
@@ -155,7 +155,7 @@ namespace RaskladWindows {
                                 for (int n = 1; n <= 2; n++) {
                                     await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "left pqzz right ");
                                     box.Select(5, 4); Send(19, -19); await Task.Delay(650);
-                                    Check(box.Text == "left зйяя right " && learning.CountForTest("pqzz", false) == n, "whole selection learning " + n);
+                                    Check(box.Text == "left зйяя right " && learning.CountForTest("pqzz", false) == 2, "whole selection learning " + n);
                                 }
                                 await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "zxqvzzz ");
                                 box.Select(1, 2); Send(19, -19); await Task.Delay(650);
@@ -204,7 +204,7 @@ namespace RaskladWindows {
                                 Set(app, "typoEnabled", false);
                                 await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "gvzz ");
                                 box.Select(0, 4); Send(19, -19); await Task.Delay(650);
-                                Check(learning.CountForTest("gvzz", false) == 1, "selected complete word observed");
+                                Check(learning.CountForTest("gvzz", false) == 2, "selected complete unknown word creates a rule");
                                 await TypeCodeFixture(form, "x ");
                                 Check(learning.CountForTest("gvzz", false) == 0, "continuing selected word revokes unfinished observation");
                                 await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "lmqv");
@@ -215,10 +215,10 @@ namespace RaskladWindows {
                                 for (int n = 1; n <= 2; n++) {
                                     await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "lmqv");
                                     Send(19, -19); await Task.Delay(650); await TypeCodeFixture(form, " ");
-                                    Check(learning.CountForTest("lmqv", false) == n, "manual word completion confirms observation " + n + " actual=" + box.Text);
+                                    Check(learning.CountForTest("lmqv", false) == 2, "manual word completion confirms rule " + n + " actual=" + box.Text);
                                 }
                                 Send(19, -19); await Task.Delay(600);
-                                Check(box.Text == "lmqv " && learning.CountForTest("lmqv", false) == 1, "completed staged correction undo revokes promotion");
+                                Check(box.Text == "lmqv " && learning.CountForTest("lmqv", false) == 2, "undo of duplicate correction preserves the earlier rule");
                                 for (int n = 1; n <= 2; n++) {
                                     await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "zzqx ");
                                     TypedWordEdit tracker = (TypedWordEdit)typeof(TrayApp).GetField("typedWordEdit", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(app);
@@ -227,10 +227,10 @@ namespace RaskladWindows {
                                     await Task.Delay(700); Check(box.Text == "", "whole source word deleted");
                                     Check(tracker.DeletedForTest, "whole deletion verified by field snapshot");
                                     await TypeCodeFixture(form, "zzqz ");
-                                    Check(learning.CountForTest("zzqx", false) == n, "whole word retyping observation " + n);
+                                    Check(learning.CountForTest("zzqx", false) == 2, "whole word retyping creates a rule " + n);
                                 }
                                 Send(162, 90, -90, -162); await Task.Delay(500);
-                                Check(learning.CountForTest("zzqx", false) == 1, "native undo revokes typed observation");
+                                Check(learning.CountForTest("zzqx", false) == 2, "native undo preserves the earlier confirmed rule");
                                 await Focus(form, box); box.Clear(); app.ResetContextForTest(); await TypeCodeFixture(form, "zzqx ");
                                 for (int j = 0; j < 5; j++) { Send(8, -8); await Task.Delay(35); }
                                 await Task.Delay(700); await TypeCodeFixture(form, "zzqz ");

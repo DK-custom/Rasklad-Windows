@@ -22,6 +22,8 @@ $arguments += Join-Path $PSScriptRoot 'src\FnProbeWindow.cs'
 $arguments += Join-Path $PSScriptRoot 'src\DeadKeyChecks.cs'
 $arguments += Join-Path $PSScriptRoot 'src\PersonalWords.cs'
 $arguments += Join-Path $PSScriptRoot 'src\PersonalWordsChecks.cs'
+$arguments += Join-Path $PSScriptRoot 'src\EarlyCorrection.cs'
+$arguments += Join-Path $PSScriptRoot 'src\AdaptiveLearningChecks.cs'
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw "C# compiler failed: $LASTEXITCODE" }
 Write-Output $target

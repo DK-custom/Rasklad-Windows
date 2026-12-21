@@ -1,3 +1,9 @@
+# Rasklad 1.9.20 — Windows x64
+
+- Learn a verified correction immediately for an unknown source word with at least four letters. Known words retain two-occurrence confirmation. Short words remain phrase-specific and require two corrections.
+- Apply learned layout corrections and confirmed personal vocabulary before a space when Windows prediction finds no source-word completion. Recheck the input field, text and caret after asynchronous work. Unavailable predictions defer to the existing word-boundary path.
+- Undo an early correction without adding a space, suppress automatic correction for the rest of that word, and preserve correction-key operation after a following space.
+
 # Rasklad 1.9.19 — Windows x64
 
 - Add metadata-only startup diagnostics for the first physical input and the first three queued words. Record field-query outcomes and correction decisions to help investigate skipped words after launch. The diagnostic contains no typed words or key codes.

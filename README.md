@@ -74,7 +74,9 @@ Files beside `Rasklad.exe`:
 
 ### Learning manual corrections
 
-The first complete manual word replacement records an observation; a second identical replacement in a separate occurrence creates a rule. Copilot/Break, whole-word selections and verified complete deletion/retyping are supported. Partial edits and repeated toggles do not train rules. An unselected unfinished word waits for a confirming space; continuing the word cancels the observation. Undo, including immediate Ctrl+Z, revokes it.
+A verified manual correction creates a rule immediately when the source has at least four letters and is unknown in its language. Known words need two identical corrections in separate occurrences. Copilot/Break, whole-word selections and verified complete deletion/retyping are supported. Partial edits and repeated toggles do not train rules. An unselected unfinished word waits for a confirming space; continuing the word cancels the observation. Undo, including immediate Ctrl+Z, revokes it.
+
+Learned layout corrections and confirmed personal vocabulary can apply before a space, from four letters. The source must be unknown and system predictions must indicate no longer word beginning with it. The field, caret and text are checked again before replacement. If prediction is unavailable, correction waits for the word boundary. Undo restores the unfinished word and pauses automatic correction until that word ends.
 
 Source words with 1–3 letters, including `a`, `an` and `the`, use exact source case, up to two preceding words and the following word when visible. After two manual `an book` → `a book` corrections, the rule can apply at the start of a phrase once `book` is complete. It leaves `an apple` alone. Rules do not cross punctuation or line breaks. The only allowed single uppercase source is `A` → `An` with a following word. Editors with uncertain boundaries skip learning. Code and password protection remains in effect.
 

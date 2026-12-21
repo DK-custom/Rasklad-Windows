@@ -137,7 +137,7 @@ namespace RaskladWindows {
             }
             russian = ru; return ru != en;
         }
-        internal int Observe(string source, bool russian, string target, string token, string context = "") {
+        internal int Observe(string source, bool russian, string target, string token, string context = "", bool immediate = false) {
             bool sourceLanguage, targetLanguage;
             if (!Language(source, out sourceLanguage) || sourceLanguage != russian || !Language(target, out targetLanguage) ||
                 source.Equals(target, StringComparison.OrdinalIgnoreCase) || String.IsNullOrEmpty(token)) return 0;
@@ -156,7 +156,7 @@ namespace RaskladWindows {
             }
             if (old == null && entries.Count >= 1024) return 0;
             Entry next = new Entry { Source = ShortWord(source) ? source : source.ToLowerInvariant(), Target = target, Russian = russian,
-                Count = old != null && old.Target.Equals(target, StringComparison.OrdinalIgnoreCase) ? 2 : 1,
+                Count = immediate && !ShortWord(source) || old != null && old.Target.Equals(target, StringComparison.OrdinalIgnoreCase) ? 2 : 1,
                 Token = token, Previous = old == null ? null : old.Copy(), Context = ShortWord(source) ? context : "" };
             Save(key, next); entries[key] = next;
             if (seen.Count >= 4096) seen.Clear();

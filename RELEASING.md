@@ -10,6 +10,7 @@
 
    ```powershell
    .\build\Rasklad.exe --self-test
+   .\build\Rasklad.exe --completion-test
    .\build\Rasklad.exe --dpi-test
    .\build\Rasklad.exe --menu-test
    .\build\Rasklad.exe --menu-test-ru
