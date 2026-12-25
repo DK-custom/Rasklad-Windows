@@ -1,3 +1,7 @@
+# Rasklad 1.9.21 — Windows x64
+
+- Preserve word fragments after a click, arrow key or Escape when the field exposes the text before the caret. Automatic layout and spelling correction leave the fragment intact and pass through its delimiter.
+
 # Rasklad 1.9.20 — Windows x64
 
 - Learn a verified correction immediately for an unknown source word with at least four letters. Known words retain two-occurrence confirmation. Short words remain phrase-specific and require two corrections.

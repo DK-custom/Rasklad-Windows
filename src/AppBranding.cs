@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Rasklad")]
 [assembly: AssemblyDescription("Русско-английская раскладка и правописание Windows")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.9.20.0")]
+[assembly: AssemblyFileVersion("1.9.21.0")]
 
 namespace RaskladWindows {
     static class AppBranding {
