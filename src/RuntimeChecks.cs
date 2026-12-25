@@ -30,6 +30,11 @@ namespace RaskladWindows {
             Console.WriteLine("Cold-start context, bounded timeout and password guard PASS");
         }
         internal static void Run(bool checkUiAutomation) {
+            if (!TrayApp.StartsMidWord("xghbdtn", "ghbdtn") || !TrayApp.StartsMidWord("регулировки", "егулировки") ||
+                !TrayApp.StartsMidWord("xghbdt", "ghbdtn") || TrayApp.StartsMidWord("x ghbdtn", "ghbdtn") ||
+                TrayApp.StartsMidWord("ghbdtn", "ghbdtn") || TrayApp.StartsMidWord("рghbdtn", "ghbdtn") ||
+                TrayApp.StartsMidWord("unrelated", "ghbdtn") || TrayApp.StartsMidWord(null, "ghbdtn"))
+                throw new Exception("Automatic word fragment boundary regression");
             CheckFirstContextQuery().GetAwaiter().GetResult();
             ManualLearning.Check();
             PersonalWordsChecks.Run();

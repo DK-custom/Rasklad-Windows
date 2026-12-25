@@ -89,14 +89,44 @@ namespace RaskladWindows {
             Console.WriteLine("Typing fixture timing: events=" + timing.Events + " slow50ms=" + timing.Slow + " max_ms=" + timing.MaxMilliseconds);
         }
 
-        internal static int Run(bool typoOnly = false, bool compoundOnly = false, bool shortOnly = false, bool abbreviationOnly = false, bool parityOnly = false, bool decemberOnly = false, bool learningOnly = false, bool inputQueueOnly = false) {
+        private static async Task CheckWordFragments(TrayApp app, Form form, TextBox box) {
+            Set(app, "autoEnabled", true);
+            await TypeCodeFixture(form, "ghbdtn ");
+            Check(box.Text == "привет ", "complete word still converts");
+            bool allPreserved = true;
+            foreach (string action in new[] { "click", "arrow", "escape" }) {
+                box.Clear(); app.ResetContextForTest();
+                await TypeCodeFixture(form, action == "escape" ? "x" : "xz");
+                if (action == "click") { ClickRevision(app); box.Select(1, 0); }
+                else if (action == "arrow") Send(37, -37);
+                else Send(27, -27);
+                await Task.Delay(60);
+                Check(box.SelectionStart == 1, "caret after " + action);
+                await TypeCodeFixture(form, "ghbdtn ");
+                bool unchanged = box.Text == (action == "escape" ? "xghbdtn " : "xghbdtn z");
+                Console.WriteLine("fragment after " + action + ": " + (unchanged ? "preserved" : box.Text));
+                allPreserved &= unchanged;
+            }
+            Check(allPreserved, "automatic correction must preserve word fragments");
+            Set(app, "typoEnabled", true);
+            box.Clear(); app.ResetContextForTest();
+            await TypeCodeFixture(form, "helllo ");
+            Check(box.Text == "hello ", "complete typo still corrects");
+            box.Clear(); app.ResetContextForTest();
+            await TypeCodeFixture(form, "x");
+            Send(27, -27); await Task.Delay(60);
+            await TypeCodeFixture(form, "helllo ");
+            Check(box.Text == "xhelllo ", "spelling must preserve word fragments");
+        }
+
+        internal static int Run(bool typoOnly = false, bool compoundOnly = false, bool shortOnly = false, bool abbreviationOnly = false, bool parityOnly = false, bool decemberOnly = false, bool learningOnly = false, bool inputQueueOnly = false, bool fragmentsOnly = false) {
             Program.TestMode = true; Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             TrayApp app = new TrayApp(); Set(app, "autoEnabled", false); Set(app, "typoEnabled", false);
             int result = 0;
             using (Form form = new Form { Text = "Rasklad correction key test", Size = new Size(500, 160) })
             using (TextBox box = new TextBox { Dock = DockStyle.Top })
             using (TextBox password = new TextBox { Dock = DockStyle.Bottom, UseSystemPasswordChar = true }) {
-                if (learningOnly || inputQueueOnly) form.TopMost = true;
+                if (learningOnly || inputQueueOnly || fragmentsOnly) form.TopMost = true;
                 form.Controls.Add(box); form.Controls.Add(password);
                 form.Shown += async delegate {
                     try {
@@ -107,6 +137,7 @@ namespace RaskladWindows {
                         await Task.Delay(150);
                         if (!box.Focused) await Focus(form, box);
                         Check(box.Focused, "fixture focus");
+                        if (fragmentsOnly) { await CheckWordFragments(app, form, box); return; }
                         if (inputQueueOnly) {
                             using (var other = new TextBox { Dock = DockStyle.Fill }) {
                                 form.Controls.Add(other); other.BringToFront();

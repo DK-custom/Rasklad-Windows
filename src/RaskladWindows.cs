@@ -1452,10 +1452,27 @@ namespace RaskladWindows {
             }
         }
 
+        internal static bool StartsMidWord(string beforeCaret, string typed) {
+            if (String.IsNullOrEmpty(beforeCaret) || String.IsNullOrEmpty(typed)) return false;
+            if (!IsRussian(typed[0]) && !IsEnglish(typed[0])) return false;
+
+            int length = typed.Length;
+            if (!beforeCaret.EndsWith(typed, StringComparison.Ordinal)) {
+                // UI Automation can report the caret before the final typed character is delivered.
+                if (length < 3 || !beforeCaret.EndsWith(typed.Substring(0, length - 1), StringComparison.Ordinal)) return false;
+                length--;
+            }
+            int start = beforeCaret.Length - length;
+            if (start == 0) return false;
+            char previous = beforeCaret[start - 1];
+            return IsRussian(typed[0]) ? IsRussian(previous) : IsEnglish(previous);
+        }
+
         private async void ProcessPending() {
             PendingWord item = pending;
             if (item == null) return;
             bool delimiterSent = false;
+            bool wordFragment = false;
             InputContext learningContext = null;
             LearningFrame anchor = null;
             try {
@@ -1481,6 +1498,12 @@ namespace RaskladWindows {
                 if (!context.Protected && InputAccess.Allows(item.foreground) && !IsProtectedCode(item.foreground, context) &&
                     Native.GetForegroundWindow() == item.foreground &&
                     (item.focus == IntPtr.Zero || FocusedWindow(item.foreground) == item.focus)) {
+                    wordFragment = StartsMidWord(context.BeforeCaret, item.original);
+                    if (wordFragment) {
+                        DiagnosticLog.Write("skip.word_fragment");
+                        ResetPhrase();
+                        return;
+                    }
                     learningContext = context;
                     ResolveDotEnding(item);
                     string prescribed;
@@ -1659,7 +1682,7 @@ namespace RaskladWindows {
                     (item.focus == IntPtr.Zero || FocusedWindow(item.foreground) == item.focus))
                     SendDelimiter(item.delimiterVk, item.delimiter);
                 else if (!delimiterSent) RestoreMovedDelimiter(item.foreground, item.focus, item.revision, anchor, item.delimiter);
-                if (!delimiterSent && item.revision == editingRevision && item.delimiterVk != Native.VK_RETURN && item.delimiterVk != Native.VK_TAB &&
+                if (!delimiterSent && !wordFragment && item.revision == editingRevision && item.delimiterVk != Native.VK_RETURN && item.delimiterVk != Native.VK_TAB &&
                     Native.GetForegroundWindow() == item.foreground &&
                     (item.focus == IntPtr.Zero || FocusedWindow(item.foreground) == item.focus)) recent = item;
                 RememberCompletedWord(item, learningContext, delimiterSent);
@@ -3316,6 +3339,7 @@ namespace RaskladWindows {
                 if (args.Length == 1 && args[0] == "--update-network-test") return UpdateChecks.Network();
                 if (args.Length == 1 && args[0] == "--dead-key-test") return DeadKeyChecks.Run();
                 if (args.Length == 1 && args[0] == "--input-queue-test") return CorrectionKeyChecks.Run(inputQueueOnly: true);
+                if (args.Length == 1 && args[0] == "--word-fragment-test") return CorrectionKeyChecks.Run(fragmentsOnly: true);
                 if (args.Length == 1 && args[0] == "--short-phrase-test") return CorrectionKeyChecks.Run(false, false, true);
                 if (args.Length == 1 && args[0] == "--abbreviation-test") return CorrectionKeyChecks.Run(false, false, false, true);
                 if (args.Length == 1 && args[0] == "--macos-parity-test") return CorrectionKeyChecks.Run(false, false, false, false, true);
