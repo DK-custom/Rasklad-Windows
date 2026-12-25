@@ -1007,7 +1007,16 @@ namespace RaskladWindows {
             if (selected.Length != 1) return;
             TextPatternRange caret = selected[0].Clone();
             caret.MoveEndpointByRange(TextPatternRangeEndpoint.End, caret, TextPatternRangeEndpoint.Start);
-            TextPatternRange fieldRange = Automation.Compare(textField, focused) ? pattern.DocumentRange : pattern.RangeFromChild(focused);
+            bool ownsTextPattern = Automation.Compare(textField, focused);
+            TextPatternRange fieldRange = ownsTextPattern ? pattern.DocumentRange : pattern.RangeFromChild(focused);
+            // Chromium's collapsed selection at the end of an edit can compare past its document range.
+            // Use the edit's own endpoint so the prefix stays inside the focused field.
+            if (ownsTextPattern && focused.Current.ControlType == ControlType.Edit &&
+                selected[0].CompareEndpoints(TextPatternRangeEndpoint.Start, selected[0], TextPatternRangeEndpoint.End) == 0 &&
+                caret.CompareEndpoints(TextPatternRangeEndpoint.End, fieldRange, TextPatternRangeEndpoint.End) > 0) {
+                caret = fieldRange.Clone();
+                caret.MoveEndpointByRange(TextPatternRangeEndpoint.Start, fieldRange, TextPatternRangeEndpoint.End);
+            }
             if (caret.CompareEndpoints(TextPatternRangeEndpoint.Start, fieldRange, TextPatternRangeEndpoint.Start) >= 0 &&
                 caret.CompareEndpoints(TextPatternRangeEndpoint.End, fieldRange, TextPatternRangeEndpoint.End) <= 0) {
                 TextPatternRange before = caret.Clone();
